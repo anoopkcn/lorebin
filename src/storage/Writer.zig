@@ -102,7 +102,7 @@ pub const Removal = struct {
         report.removed = true;
         deleteFiles(project, id);
         writer.?.finish(.{ .remove = id }) catch |err| {
-            diagnostic(.yellow, "Removed {s}, but the index update failed ({t}). Run 'lorebin sync' to retry.", .{ id, err });
+            diagnostic(.plain, "Removed {s}, but the index update failed ({t}). Run 'lorebin sync' to retry.", .{ id, err });
         };
         return report;
     }
@@ -110,7 +110,7 @@ pub const Removal = struct {
     fn deleteFiles(project: Project, id: Str) void {
         const records = project.records orelse return;
         records.deleteTree(project.io, id) catch |err| {
-            diagnostic(.yellow, "Removed {s}, but could not delete everything in .lorebin/records/{s} ({t}).", .{ id, id, err });
+            diagnostic(.plain, "Removed {s}, but could not delete everything in .lorebin/records/{s} ({t}).", .{ id, id, err });
         };
     }
 };

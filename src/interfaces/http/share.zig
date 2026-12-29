@@ -406,7 +406,7 @@ pub fn serve(init: std.process.Init, p: Project, listen: Str, restore: bool) !vo
     };
     defer listener.deinit(p.io);
     try Host.start(init, p, restore);
-    @import("../../model/diagnostics.zig").diagnostic(.green, "Serving {s} on {s}{s}", .{ p.id, if (socket == null) "http://" else socket_scheme, socket orelse listen });
+    @import("../../model/diagnostics.zig").diagnostic(.plain, "Serving {s} on {s}{s}", .{ p.id, if (socket == null) "http://" else socket_scheme, socket orelse listen });
     var group: Io.Group = .init;
     defer group.cancel(p.io);
     while (true) {
@@ -548,14 +548,14 @@ pub fn send(s: State, env: *const Env, url: Str, action: Command.Action, key: ?S
     } };
     const response = fetch(s, url, try credential(s, env), request) catch |err| {
         if (err == error.Offline and key == null and action == .mutation) {
-            @import("../../model/diagnostics.zig").diagnostic(.yellow, "The host may have received request {s}. Check the record or its history before writing again.", .{request_id});
+            @import("../../model/diagnostics.zig").diagnostic(.plain, "The host may have received request {s}. Check the record or its history before writing again.", .{request_id});
         }
         return err;
     };
     if (response != .reply) return error.InvalidResponse;
     if (action.changesRecords()) refresh(s, env, false) catch |err| {
         try s.set("expires", "0");
-        @import("../../model/diagnostics.zig").diagnostic(.yellow, "The host returned a receipt. Run 'lorebin sync' to refresh this checkout ({t}).", .{err});
+        @import("../../model/diagnostics.zig").diagnostic(.plain, "The host returned a receipt. Run 'lorebin sync' to refresh this checkout ({t}).", .{err});
     };
     return response.reply;
 }

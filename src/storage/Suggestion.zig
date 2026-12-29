@@ -808,7 +808,7 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
         break :published Record.RecordRevision.init(reply.record.?.revision);
     };
     if (s.state.status != .accepted) {
-        errdefer diagnostic(.yellow, "Record {s} exists. Retry 'lorebin accept {s}' in this checkout to finish the registry update.", .{ record_id, id });
+        errdefer diagnostic(.plain, "Record {s} exists. Retry 'lorebin accept {s}' in this checkout to finish the registry update.", .{ record_id, id });
         var ctx = Context.capture(project);
         ctx.revision = revision.bytes;
         try sqlite.exec(r.db, "BEGIN IMMEDIATE");

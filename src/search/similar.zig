@@ -307,7 +307,7 @@ const Collector = struct {
             error.RegistryUnavailable => "registry unavailable",
             else => @errorName(err),
         };
-        diagnostic(.yellow, "Incomplete results for {s} ({s}).", .{ root orelse id orelse "local project", reason });
+        diagnostic(.plain, "Incomplete results for {s} ({s}).", .{ root orelse id orelse "local project", reason });
     }
 
     fn collect(c: *Collector, p: Project, inbox: ?Registry, local: bool, key: ?Str) !void {

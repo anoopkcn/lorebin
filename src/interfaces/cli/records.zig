@@ -101,12 +101,12 @@ const LinkChange = struct {
     link: Record.Link,
     changed: bool = true,
 
-    fn note(change: LinkChange, dry_run: bool) Str {
+    fn note(change: LinkChange) Str {
         if (!change.changed) return " (already linked)";
         return switch (change.operation) {
-            .link => if (dry_run) " (would add)" else "",
-            .update => if (dry_run) " (would update)" else " (updated)",
-            .unlink => if (dry_run) " (would remove)" else " (removed)",
+            .link => "",
+            .update => " (updated)",
+            .unlink => " (removed)",
         };
     }
 
@@ -230,8 +230,8 @@ fn checkDuplicates(project: Project, registry: ?Registry, title: Str, kind: Reco
     if (out.json) {
         try out.result(.{ .duplicates = matches });
     } else {
-        diagnostic(.yellow, "Possible duplicates. Nothing saved. Review with 'show ID' or omit --unique for distinct work.", .{});
-        for (matches) |hit| terminal.diagnosticCandidate(hit.id, hit.title);
+        diagnostic(null, "Possible duplicates. Nothing saved. Review with 'show ID' or omit --unique for distinct work.", .{});
+        for (matches) |hit| terminal.diagnosticRow(hit.id, @tagName(kind), hit.title);
     }
     return error.PossibleDuplicate;
 }
@@ -247,7 +247,7 @@ fn appendLink(arena: mem.Allocator, links: *std.ArrayList(Record.Link), link: Re
 
 fn printClaimed(out: Output, reply: lorebin.Reply) !void {
     const saved = reply.record orelse return error.InvalidResponse;
-    if (!out.json) return out.saved(saved);
+    if (!out.json) return out.saved("Added", saved);
     const held = reply.claim orelse return error.InvalidResponse;
     return out.writeJson(.{
         .version = Output.json_version,
@@ -267,7 +267,7 @@ fn replay(client: Session, out: Output) !bool {
     const reply = try client.mutate(command);
     if (command == .create and command.create.claim != null) {
         try printClaimed(out, reply);
-    } else try out.saved(reply.record orelse return error.InvalidResponse);
+    } else try out.saved(if (command == .create) "Added" else "Updated", reply.record orelse return error.InvalidResponse);
     return true;
 }
 
@@ -435,10 +435,7 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
         const id = (try client.mutate(.{ .suggest = .{ .text = text } })).id.?;
         try describeLinks(&refs, out, kind, title, links.items);
         if (out.json) return out.result(.{ .id = id, .status = "pending", .type = kind, .title = title });
-        if (!out.tty or out.quiet) return out.printId(id);
-        var list = out.list();
-        list.layout = .compact;
-        return list.header(id, try arena.print("pending {t}", .{kind}), .yellow, title, null);
+        return out.receipt("Suggested", .green, id, @tagName(kind), title);
     }
 
     if (refs.registry == null) refs.registry = try checkout.registry(init, project, true);
@@ -454,18 +451,13 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
     try describeLinks(&refs, out, kind, title, links.items);
     if (out.json) return out.result(result.view(here));
     if (target == null) {
-        if (!out.tty or out.quiet) return out.printId(result.id);
-        var list = out.list();
-        list.layout = .compact;
-        const items = [_]Suggestion.View{result.view(here)};
-        list.abbreviate(project, refs.registry, &items);
-        return list.suggestion(result, .inbox, .brief, try result.senderLabel(project));
+        return out.receipt("Suggested", .green, result.id, @tagName(kind), title);
     }
     if (result.state.status != .pending) {
         var list = out.list();
         return list.suggestionDetails(project, result, try result.asRecord(project), .full);
     }
-    return out.printId(result.id);
+    return out.receipt("Sent", .green, result.id, @tagName(kind), title);
 }
 
 pub fn runRemove(args: *Args, refs: *Registry.References, out: Output) !void {
@@ -479,10 +471,13 @@ pub fn runRemove(args: *Args, refs: *Registry.References, out: Output) !void {
         if (Project.isId(ref[2..])) return invalid("Use 'show {s}' to read this draft or 'remove {s}' with no other options to discard it.", .{ ref, ref });
         if (try client.sessionItemId(ref, true)) |id| return invalid("Use the full ID to discard this draft: lorebin remove {s}", .{id});
     }
+    var kind: Str = "record";
     const command = client.previous() orelse blk: {
         const item = try Session.resolveItem(refs.local, refs.registry, .{ .ref = ref });
         if (item != .record) return error.RecordOnly;
-        const expected = lorebin.commands.revision(revision) orelse (try refs.local.read(item.record)).recordRevision();
+        const current = try refs.local.read(item.record);
+        kind = @tagName(current.summary.type);
+        const expected = lorebin.commands.revision(revision) orelse current.recordRevision();
         break :blk lorebin.Command{ .remove = .{ .ref = ref, .id = item.record, .revision = expected, .dry_run = dry_run } };
     };
     const result = try client.mutate(command);
@@ -495,19 +490,21 @@ pub fn runRemove(args: *Args, refs: *Registry.References, out: Output) !void {
             diagnostic(.red, "Cannot remove {s} because it replaced {s}, which could become current again.", .{ report.id, id });
             if (current == null) continue;
             if (current.?.summary.disposition == .withdrawn) {
-                diagnostic(.yellow, "It is already withdrawn. Keep it so that {s} stays replaced.", .{id});
-            } else diagnostic(.yellow, "To retire it, run 'lorebin timeline {s} --withdraw'. To restore {s}, run 'lorebin edit {s} --unlink {s}' and then remove it.", .{ report.id, id, report.id, id });
+                diagnostic(null, "It is already withdrawn. Keep it so that {s} stays replaced.", .{id});
+            } else diagnostic(null, "To retire it, run 'lorebin timeline {s} --withdraw'. To restore {s}, run 'lorebin edit {s} --unlink {s}' and then remove it.", .{ report.id, id, report.id, id });
         }
         if (report.references.len != 0) diagnostic(.red, "Cannot remove {s}. Resolve the following references first.", .{report.id});
-        for (report.references) |hit| diagnostic(.yellow, "{s}:{d}", .{ hit.path, hit.line });
+        for (report.references) |hit| diagnostic(null, "{s}:{d}", .{ hit.path, hit.line });
     } else if (dry_run) {
-        var list = out.list();
-        try list.header(report.id, "would remove", .yellow, report.title, null);
+        if (out.quiet) return out.printId(report.id);
+        const list = out.list();
+        try out.announce("Would remove", .yellow, report.id, kind, report.title);
         try list.idField("Revision", report.revision);
-        for (report.attachments) |name| try list.warningField("Attachment", name, null);
+        for (report.attachments) |name| try list.field("Attachment", name);
+        try list.advice("Next", "To remove it, run the command again without --dry-run.");
     } else {
-        for (report.attachments) |name| diagnostic(.yellow, "Deleted attachment: {s}", .{name});
-        try out.printId(report.id);
+        for (report.attachments) |name| diagnostic(null, "Deleted attachment: {s}", .{name});
+        try out.receipt("Removed", .green, report.id, kind, report.title);
     }
     if (report.blocked()) return error.RemovalBlocked;
 }
@@ -664,7 +661,7 @@ fn editRecord(args: *Args, refs: *Registry.References, out: Output, id: Str, opt
         if (options.links.len == 0 or options.private and changed) {
             try c.publish(out, .{ .update = update }, options.private);
             if (out.json or out.quiet) return;
-            for (links) |change| try describeLink(refs, updated.summary.type, updated.summary.title, change.link, change.note(false));
+            for (links) |change| try describeLink(refs, updated.summary.type, updated.summary.title, change.link, change.note());
             return;
         }
         if (changed) saved = (try c.mutate(.{ .update = update })).record orelse return error.InvalidResponse;
@@ -673,16 +670,36 @@ fn editRecord(args: *Args, refs: *Registry.References, out: Output, id: Str, opt
         try lorebin.Workflow.validateWrite(record, updated);
     }
     if (out.json) return out.writeJson(.{ .version = Output.json_version, .result = saved, .links = links, .changed = changed, .dry_run = options.dry_run });
-    if (out.quiet) return out.printId(id);
-    if (options.dry_run and options.edits.len != 0) {
-        var list = out.list();
-        try list.header(id, if (changed) "would update" else "unchanged", .yellow, updated.summary.title, null);
-    }
-    for (links) |change| {
-        const note = change.note(options.dry_run);
-        try describeLink(refs, updated.summary.type, updated.summary.title, change.link, note);
-        try out.term.writer.print("{s} {s} {s}{s}\n", .{ id, change.link.kind.verb(), try change.link.display(p.arena), note });
-    }
+    const kind = @tagName(updated.summary.type);
+    const title = updated.summary.title;
+    if (!options.dry_run) {
+        try out.receipt(if (changed) "Updated" else "Unchanged", if (changed) .green else .dim, id, kind, title);
+    } else if (out.quiet) {
+        try out.printId(id);
+    } else try out.announce(if (changed) "Would update" else "Unchanged", if (changed) .yellow else .dim, id, kind, title);
+    if (out.quiet) return;
+    for (links) |change| if (options.dry_run)
+        try previewLink(refs, out, change)
+    else
+        try describeLink(refs, updated.summary.type, title, change.link, change.note());
+}
+
+fn previewLink(refs: *Registry.References, out: Output, change: LinkChange) !void {
+    const arena = refs.local.arena;
+    const list = out.list();
+    const label: Str = if (!change.changed) "Unchanged" else switch (change.operation) {
+        .link => "Would add",
+        .update => "Would update",
+        .unlink => "Would remove",
+    };
+    const column = try list.startField(label);
+    const verb = change.link.kind.verb();
+    const target = try change.link.properties.describe(arena, change.link.target);
+    try out.term.writer.print("{s} ", .{verb});
+    try terminal.write(out.term, .id, target);
+    const rec = readTarget(refs, change.link.target) catch return out.term.writer.writeByte('\n');
+    try out.term.writer.writeByte(' ');
+    try list.wrapped(column + verb.len + target.len + 2, rec.summary.title, null);
 }
 
 fn runSuggestionEdit(init: std.process.Init, args: *Args, project: Project, out: Output, item: Suggestion, title: ?Str, input: ?Input, labels: []const Record.Edit) !void {
@@ -711,7 +728,7 @@ fn runSuggestionEdit(init: std.process.Init, args: *Args, project: Project, out:
     defer client.close();
     if (try client.shared() or !eq(here, try project.readProjectId("id") orelse "")) return error.GenerationChanged;
     const result = try item.edit(registry, project, content, labels);
-    return if (out.json) out.result(result.view(here)) else out.printId(result.id);
+    return if (out.json) out.result(result.view(here)) else out.receipt("Updated", .green, result.id, @tagName(result.type), result.title);
 }
 
 fn isSuggestion(init: std.process.Init, project: Project, ref: Str) !bool {
@@ -763,7 +780,7 @@ pub fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out
                 .{ .accept_work = .{ .id = ref, .revision = guard } }
             else
                 .{ .request_changes = .{ .id = ref, .revision = guard, .message = try input.?.read(init, project) } });
-            return out.saved(result.record.?);
+            return out.saved(if (cmd == .accept) "Accepted" else "Sent back", result.record.?);
         }
     }
     if (shared) {
@@ -783,12 +800,22 @@ pub fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out
             });
         if (cmd == .history) {
             if (out.json) return out.result(.{ .id = result.id, .history = result.history, .status = result.suggestions[0].status, .record_id = result.suggestions[0].record });
-            for (result.history) |event| try out.term.writer.print("{s}  {s}  {s}\n", .{ event.event, event.actor, event.message orelse "" });
+            var list = out.list();
+            const item = result.suggestions[0];
+            try list.row(.{ .text = item.id }, try project.arena.print("{s} {t}", .{ item.status, item.kind }), item.title, null);
+            try list.heading("History", null);
+            for (result.history) |event| {
+                const at = try terminal.moment(project.arena, event.created);
+                try out.term.writer.print("  {s} {s}", .{ event.event, at });
+                try terminal.line(out.term, .dim, " · {s}", .{event.actor});
+                list.indent = 2;
+                if (event.message) |text| try list.passage(event.section orelse "Reason", text);
+            }
             return;
         }
-        if (result.record) |rec| return out.saved(rec);
+        if (result.record) |rec| return out.saved("Accepted", rec);
         if (out.json) return out.result(.{ .id = result.id });
-        return out.printId(result.id.?);
+        return out.receiptId(responseVerb(cmd), result.id.?);
     }
     switch (cmd) {
         .history => {
@@ -811,7 +838,7 @@ pub fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out
             });
             var list = out.list();
             try list.suggestionDetails(project, item, try item.asRecord(project), .history);
-            return list.history(entries);
+            return list.history(project.arena, entries);
         },
         .review, .request, .reply => {
             const body = try input.?.read(init, project);
@@ -828,7 +855,7 @@ pub fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out
                 .reviewer = reviewer,
                 .text = body,
             });
-            return if (out.json) out.result(result.view(here)) else out.printId(result.id);
+            return if (out.json) out.result(result.view(here)) else out.receipt(responseVerb(cmd), .green, result.id, @tagName(result.type), result.title);
         },
         .accept, .dismiss, .withdraw => {},
         .list, .process => unreachable,
@@ -848,8 +875,7 @@ pub fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out
         if (preview.branch) |branch| try list.field("Branch", branch);
         if (preview.commit) |commit| try list.idField("Commit", commit);
         try list.idField("Revision", preview.revision);
-        try out.term.writer.writeAll("\nSuggested addition to ");
-        try terminal.line(out.term, .bold, "{s}", .{record.summary.path});
+        try list.heading("Suggested addition", null);
         return out.term.writer.writeAll(preview.text);
     }
     const box: Suggestion.Box = if (cmd == .withdraw) .outbox else .inbox;
@@ -860,5 +886,17 @@ pub fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out
     else
         try Suggestion.finish(r, project, id, box, reason);
     if (out.json) return out.result(result.view(here));
-    try out.printId(if (cmd == .accept) result.state.record_id.? else result.id);
+    try out.receipt(responseVerb(cmd), .green, if (cmd == .accept) result.state.record_id.? else result.id, @tagName(result.type), result.title);
+}
+
+fn responseVerb(cmd: commands.Suggestion) Str {
+    return switch (cmd) {
+        .accept => "Accepted",
+        .dismiss => "Dismissed",
+        .withdraw => "Withdrew",
+        .review => "Reviewed",
+        .request => "Sent back",
+        .reply => "Replied to",
+        .list, .history, .process => unreachable,
+    };
 }

@@ -129,7 +129,8 @@ pub fn publish(c: Session, out: Output, publication: Drafts.Publication, draft: 
     if (draft) {
         const saved = try Drafts.save(c.state, publication);
         if (out.json) return out.result(saved);
-        return out.printId(saved.id);
+        const data = try c.draftData(saved.id);
+        return out.receipt("Saved draft", .green, saved.id, @tagName(data.item.kind), data.item.title);
     }
     if (publication == .suggest and !try c.shared()) {
         const s = c.state;
@@ -149,12 +150,16 @@ pub fn publish(c: Session, out: Output, publication: Drafts.Publication, draft: 
         defer registry.close();
         const item = try Suggestion.send(registry, p, .{ .id = try s.id("s-"), .state = .{ .sender = here, .recipient = here }, .type = rec.summary.type, .source = source, .title = rec.summary.title, .properties = properties.written(), .body = mem.trim(u8, rec.text[rec.bodyOffset()..], "\r\n") }, false);
         if (out.json) return out.result(item.view(here));
-        return out.printId(item.id);
+        return out.receipt("Suggested", .green, item.id, @tagName(item.type), item.title);
     }
     const result = try c.mutate(publication.mutation());
-    if (result.record) |rec| return out.saved(rec);
+    if (result.record) |rec| {
+        if (publication != .update) return out.saved("Added", rec);
+        if (out.json or !eq(publication.update.revision.bytes, rec.revision)) return out.saved("Updated", rec);
+        return out.receipt("Unchanged", .dim, rec.id, @tagName(rec.type), rec.title);
+    }
     if (out.json) return out.result(.{ .id = result.id.?, .status = "pending" });
-    try out.printId(result.id.?);
+    try out.receiptId("Suggested", result.id.?);
 }
 
 pub fn draftId(c: Session, prefix: Str) !?Str {
@@ -211,7 +216,7 @@ pub fn drafts(c: Session, out: Output, cmd: commands.Draft, id: Str, title: ?Str
         .list => return error.InvalidInput,
     }
     if (out.json) return out.result(.{ .id = id });
-    return out.printId(id);
+    return out.receipt(if (cmd == .discard) "Discarded draft" else "Updated draft", .green, id, @tagName(data.item.kind), title orelse data.item.title);
 }
 
 pub fn policy(c: Session, out: Output, cmd: commands.Policy, name: ?Str, value: ?Str, rule: Policy.Delegation) !void {
@@ -233,7 +238,16 @@ pub fn policy(c: Session, out: Output, cmd: commands.Policy, name: ?Str, value: 
         if (remote) return out.result(rules);
         return out.result(.{ .delegation = rules.delegation, .acceptance = rules.acceptance, .checks = rules.checks, .offline = rules.offline, .grants = grants });
     }
-    try out.term.writer.print("Acceptance  {t}\nChecks      {s}\nOffline     {s} seconds\n", .{ rules.acceptance, rules.checks, rules.offline });
-    if (rules.acceptance == .automatic) try out.term.writer.print("Accept      {s} from {s}, check {t}\n", .{ if (rules.delegation.kind) |kind| @tagName(kind) else "task and notes", rules.delegation.from orelse "project members", rules.delegation.require });
-    for (grants) |grant| try out.term.writer.print("{s}  {s}\n", .{ grant.agent, grant.role });
+    const arena = s.project.arena;
+    var list = out.list();
+    try list.property("Acceptance", @tagName(rules.acceptance));
+    if (rules.acceptance == .automatic) {
+        const kind = if (rules.delegation.kind) |k| @tagName(k) else "tasks and notes";
+        try list.property("Accept", try arena.print("{s} from {s}, check {t}", .{ kind, rules.delegation.from orelse "project members", rules.delegation.require }));
+    }
+    try list.property("Checks", rules.checks);
+    try list.property("Offline", try arena.print("{s} seconds", .{rules.offline}));
+    if (grants.len == 0) return;
+    try list.heading("Access", null);
+    for (grants) |grant| try list.line(try arena.print("{s} {s}", .{ grant.agent, grant.role }), null);
 }

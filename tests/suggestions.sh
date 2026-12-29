@@ -133,8 +133,8 @@ finish_task lib --json | jq -e --arg app "$app" '
     .result.id and (.dependents | length == 1 and .[0].project == $app and .[0].slug == "app" and .[0].provides == "Calls parse")' >/dev/null
 test ! -s reminder
 finish_task app --json | jq -e '.dependents == []' >/dev/null
-"$bin" --root lib project --connections | grep -Eq '^  Provides: +Calls parse$'
-"$bin" --root app project --connections | grep -Eq '^  Uses: +Calls parse$'
+"$bin" --root lib project --connections | grep -Eq '^  Provides +Calls parse$'
+"$bin" --root app project --connections | grep -Eq '^  Uses +Calls parse$'
 "$bin" --root app project --connect lib >/dev/null
 "$bin" --root app project --connections --json | jq -e '.result.connections[0].uses == "Calls parse"' >/dev/null
 for bad in '' ' ' "$(printf 'two\nlines')" "$(printf '%0201d' 0)"; do

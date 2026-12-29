@@ -61,7 +61,7 @@ pub fn main(init: std.process.Init) !u8 {
         }
     };
     terminal.capture = null;
-    if (json and code == 0 and messages.written().len != 0) diagnostic(.yellow, "{s}", .{mem.trimEnd(u8, messages.written(), "\n")});
+    if (json and code == 0 and messages.written().len != 0) diagnostic(null, "{s}", .{mem.trimEnd(u8, messages.written(), "\n")});
     stdout.interface.flush() catch |err| {
         if ((stdout.err orelse err) != error.BrokenPipe) return err;
         if (code == 0) return 1;
@@ -257,8 +257,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         .version => {
             try args.done();
             if (out.json) return out.result(version);
-            try terminal.write(out.term, .cyan, "lorebin");
-            return writer.writeAll(" " ++ version ++ "\n");
+            return writer.writeAll("lorebin " ++ version ++ "\n");
         },
         .completion => {
             const line = try args.optionValue("--line");
@@ -331,8 +330,8 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             const counts = try sync.refresh(project, args.values.items);
             if (out.json) return out.result(counts);
             if (counts.added == 0 and counts.updated == 0 and counts.removed == 0)
-                return terminal.line(out.term, .green, "Already up to date.", .{});
-            try terminal.line(out.term, .green, "{d} added, {d} updated, {d} removed.", .{ counts.added, counts.updated, counts.removed });
+                return writer.writeAll("Already up to date.\n");
+            try writer.print("{d} added, {d} updated, {d} removed.\n", .{ counts.added, counts.updated, counts.removed });
         },
         .doctor => return work.runDoctor(args, &refs, out),
     }

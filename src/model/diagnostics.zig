@@ -1,12 +1,16 @@
 const root = @import("root");
-const std = @import("std");
 
-pub const id_color: std.Io.Terminal.Color = .cyan;
+pub const Tone = enum { plain, dim, red };
 
-pub fn diagnostic(color: std.Io.Terminal.Color, comptime format: []const u8, args: anytype) void {
-    if (@hasDecl(root, "lorebin_diagnostics")) root.lorebin_diagnostics.diagnostic(color, format, args);
+pub fn diagnostic(tone: Tone, comptime format: []const u8, args: anytype) void {
+    if (!@hasDecl(root, "lorebin_diagnostics")) return;
+    root.lorebin_diagnostics.diagnostic(switch (tone) {
+        .plain => null,
+        .dim => .dim,
+        .red => .red,
+    }, format, args);
 }
 
-pub fn diagnosticCandidate(id: []const u8, title: []const u8) void {
-    if (@hasDecl(root, "lorebin_diagnostics")) root.lorebin_diagnostics.diagnosticCandidate(id, title);
+pub fn diagnosticRow(id: []const u8, label: []const u8, title: []const u8) void {
+    if (@hasDecl(root, "lorebin_diagnostics")) root.lorebin_diagnostics.diagnosticRow(id, label, title);
 }

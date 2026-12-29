@@ -64,22 +64,22 @@ special=$("$bin" add 'Priority traffic' --type rule --subject "$subject" --conte
 for args in 'list --ready' 'list --type task'; do
     "$bin" $args >output 2>diagnostics
     test ! -s diagnostics
-    test "$(cat output)" = "$work  [task]  Investigate batching · investigate"
+    test "$(cat output)" = "$work [task] Investigate batching · investigate"
 done
-printf '%s\n' "$work  [open task]" '  Title:            Investigate batching' '  Slug:             investigate' >header
-for args in 'recall batching' 'context investigate' 'show investigate --evidence' 'recall --broad --local batching --full'; do
+printf '%s\n' "$work [open task] Investigate batching" '  Slug          investigate' >header
+for args in 'recall batching' 'show investigate --evidence' 'recall --broad --local batching --full'; do
     "$bin" $args >output 2>diagnostics
     test ! -s diagnostics
-    head -n 3 output | cmp - header
+    head -n 2 output | cmp - header
 done
 "$bin" recall --subject sender --limit 20 >output 2>diagnostics
 test ! -s diagnostics
-grep -A2 -Fx "$work  [open task]" output | cmp - header
-for args in 'show investigate' 'show investigate --brief'; do
+grep -A1 -Fx "$work [open task] Investigate batching" output | cmp - header
+for args in 'context investigate' 'show investigate' 'show investigate --brief'; do
     "$bin" $args >output 2>diagnostics
     test ! -s diagnostics
-    test "$(head -n 1 output)" = 'Investigate batching'
-    grep -Fq "$work · open task · investigate" output
+    test "$(head -n 2 output)" = "$work [task] Investigate batching
+Open · investigate"
     grep -A1 -Fx 'Next step' output | grep -Fxq '  Measure losses'
 done
 "$bin" show replay >output
@@ -93,14 +93,14 @@ grep -A1 -Fx 'Based on' output | grep -Fxq "  $finding"
 grep -A1 -Fx 'Assumes' output | grep -Fxq "  $constraint (constraint)"
 for args in 'show priority --relation extends' 'recall sender.batch_size --limit 20' 'resolve sender.batch_size --context driver=2 --context lane=normal'; do
     "$bin" $args >output
-    grep -Fxq "  Based on:         $finding" output
-    grep -Fxq "  Assumes:          $constraint (constraint)" output
+    grep -Fxq "  Based on      $finding" output
+    grep -Fxq "  Assumes       $constraint (constraint)" output
 done
 "$bin" recall --broad --local batching --full >output
-test "$(grep -Fc 'Passage:          Investigate batching' output)" = 0
+test "$(grep -Ec '^  Passage +Investigate batching$' output)" = 0
 "$bin" recall --broad --local batching --limit 1 >output
-grep -Fq "$work  open task" output
-grep -Fq ' · investigate' output
+grep -Fxq "$work [open task] Investigate batching" output
+grep -Fxq '  Slug          investigate' output
 test "$(grep -Fc 'Investigate batching' output)" = 1
 "$bin" finish "$("$bin" claim investigate)" >/dev/null
 "$bin" list --type task --json | jq -e '.result == []' >/dev/null
@@ -112,8 +112,8 @@ test "$(grep -Fc 'Investigate batching' output)" = 1
 "$bin" recall "$subject" --context driver=2 --limit 1 --json | jq -e --arg id "$special" '
     .result | .matches[0].record.id==$id and (.resolution | .status=="unknown" and .data==null and .missing==["lane"])' >/dev/null
 "$bin" recall --subject sender --json | jq -e '.result.resolution == null' >/dev/null
-"$bin" recall "$subject" --context driver=2 | grep -Eq '^  Missing context: +lane$'
-"$bin" resolve "$subject" --context driver=2 | grep -Eq '^  Missing context: +lane$'
+"$bin" recall "$subject" --context driver=2 | grep -Eq '^  Missing +lane$'
+"$bin" resolve "$subject" --context driver=2 | grep -Eq '^  Missing +lane$'
 "$bin" resolve "$subject" --context driver=3 --json | jq -e '.result | .status=="unknown" and .data==null' >/dev/null
 "$bin" resolve "$subject" --context driver=2 --context lane=priority --json >resolved
 jq -e --arg id "$special" '.result | .status=="resolved" and .ids==[$id] and .data.limit==4 and any(.candidates[]; .lifecycle=="overridden")' resolved >/dev/null
@@ -135,9 +135,9 @@ done
 for args in 'show normal --relation extends' 'recall --subject sender.batch_size' 'recall --brief --file priority.json' 'resolve sender.batch_size --context driver=2 --context lane=priority'; do
     "$bin" $args >output
     test "$(grep -Fc "$recheck" output)" = 1
-    grep -Fxq "  Recheck:          $recheck" output
-    grep -Fxq '  Data:             {"limit":4}' output
-    grep -Fxq '  Rationale:        Bound latency.' output
+    grep -Fxq "  Recheck       $recheck" output
+    grep -Fxq '  Data          {"limit":4}' output
+    grep -Fxq '  Rationale     Bound latency.' output
 done
 "$bin" show priority --brief --json | jq -e --arg rule "$recheck" '.result | .summary == "" and .content.recheck == $rule and .content.data.limit == 4 and (.conditions | length) == 2' >/dev/null
 "$bin" recall --brief --file priority.json --json | jq -e --arg rule "$recheck" '.result.matches[0] | .content.recheck == $rule and (.omitted_context | not) and all(.passages[]; .text != $rule)' >/dev/null
@@ -185,7 +185,7 @@ region=$("$bin" add "Route to Paris" --type rule --subject transport.region --co
 "$bin" resolve transport.region --context environment=staging --json | jq -e --arg id "$region" '.result | .ids==[$id] and .data.region=="paris"' >/dev/null
 peer=$("$bin" add 'Another policy' --type rule --subject "$subject" --context driver=2 --context lane=priority --data '{"limit":8}' --extends normal)
 "$bin" recall --brief --file priority.json --limit 1 --json | jq -e --arg peer "$peer" '.result.matches[0].record.conflicts_with == $peer' >/dev/null
-"$bin" recall --broad --local --file priority.json --limit 1 | grep -Fxq "Conflicts with $peer"
+"$bin" recall --broad --local --file priority.json --limit 1 | grep -Fxq "  Conflicts with $peer"
 "$bin" show "$peer" --brief --json | jq -e --arg special "$special" '.result.record.conflicts_with == $special' >/dev/null
 "$bin" show normal --brief --json | jq -e '.result.record.conflicts_with == null' >/dev/null
 "$bin" resolve "$subject" --context driver=2 --context lane=priority --json | jq -e '.result | .status=="conflict" and .data==null and .ids==[]' >/dev/null
@@ -199,7 +199,7 @@ merged=$("$bin" add 'Approved reconciliation' --type rule --subject "$subject" -
 reject edit priority --supersedes "$merged"
 reject edit "$merged" --context lane=normal
 "$bin" resolve "$subject" --context driver=2 --context lane=priority --json | jq -e --arg rule "$recheck" '.result | .status=="resolved" and .data.limit==6 and all(.candidates[]; .content.recheck != $rule or .lifecycle == "superseded")' >/dev/null
-"$bin" resolve "$subject" --context driver=2 --context lane=normal | grep -q '^sender.batch_size  \[resolved\]        {"limit":16}$'
+"$bin" resolve "$subject" --context driver=2 --context lane=normal | grep -q '^sender.batch_size \[resolved\] {"limit":16}$'
 measured=$("$bin" add 'Canary comparison' --metric ticks=5720 --metric rejected=2007 --verified now --dependency driver=2 --file policy.json --scope 'Canary only.' --recheck 'Repeat after upgrades.' --message 'The smoke workload was smaller than the canary. The sender used the same driver for both traces. Detailed workload description.')
 "$bin" show "$measured" --json | jq -e '.result.content.data == {"ticks":5720,"rejected":2007}' >/dev/null
 choice=$("$bin" add 'Use the smaller batch' --based-on "$measured" --file policy.json --type rule --data '{"limit":16}' --message 'Require approval for changes.')
@@ -207,10 +207,10 @@ choice=$("$bin" add 'Use the smaller batch' --based-on "$measured" --file policy
 grep -Fq 'Detailed workload description.' expanded
 "$bin" recall --brief --file policy.json --dependency driver=3 >compact
 test "$(wc -c <compact)" -lt "$(wc -c <expanded)"
-grep -Fxq '  Metrics:          rejected=2007 ticks=5720' compact
+grep -Fxq '  Metrics       rejected=2007 ticks=5720' compact
 grep -Fq 'driver 2 -> 3' compact
 grep -Fq 'Require approval for changes.' compact
-grep -Fq "Based on:         $measured" compact
+grep -Fxq "  Based on      $measured" compact
 "$bin" recall --brief --file policy.json --dependency driver=3 --json >compact.json
 jq -e --arg id "$measured" --arg choice "$choice" '
     .result.matches |

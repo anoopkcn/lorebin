@@ -51,7 +51,12 @@ context_read '{"task":"import-tail","conditions":["driver=2"],"question":"Three 
     jq -e --arg id "$fact" '.work.checkpoint.next != null and any(.matches[]; .record.id==$id)' >/dev/null
 "$bin" context import-tail --context driver=2 >"$tmp/plain"
 grep -q 'Test a fourth row' "$tmp/plain"
+grep -Eq '^Not shown: [0-9]+ records? this task needs\. Use --all to list everything\.$' "$tmp/plain"
+if grep -q 'assumes' "$tmp/plain"; then exit 1; fi
+"$bin" context import-tail --context driver=2 --all >"$tmp/plain"
+grep -q 'Test a fourth row' "$tmp/plain"
 grep -q 'assumes' "$tmp/plain"
+if grep -q 'Use --all' "$tmp/plain"; then exit 1; fi
 test "$("$bin" context cap --quiet)" = "$rule"
 for cmd in context recall; do
     "$bin" "$cmd" 'Three rows fit' --json --read-only | jq -S '.result | {matches, linked, unmatched, weak, omitted, correction}' >"$tmp/$cmd"

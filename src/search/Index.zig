@@ -96,7 +96,7 @@ pub fn resolve(view: *sync.Read, ref: Str) !Str {
     if (candidates.len == 0) return error.MissingRecord;
     if (candidates.len == 1) return candidates[0].id;
     terminal.diagnostic(.red, "ambiguous reference '{s}':", .{ref});
-    for (candidates) |item| terminal.diagnostic(terminal.id_color, "{s}", .{item.id});
+    for (candidates) |item| terminal.diagnosticRow(item.id, @tagName(item.type), item.title);
     return error.Ambiguous;
 }
 
@@ -579,7 +579,7 @@ pub const spelling = struct {
     }
 
     fn suggest(label: Str, name: Str, known: Str) void {
-        @import("../model/diagnostics.zig").diagnostic(.yellow, "{s} '{s}' is new. Did you mean '{s}'?", .{ label, name, known });
+        @import("../model/diagnostics.zig").diagnostic(.plain, "{s} '{s}' is new. Did you mean '{s}'?", .{ label, name, known });
     }
 
     pub fn checkNames(project: Project, prior: ?Record, record: Record) !void {

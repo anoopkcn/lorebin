@@ -203,76 +203,72 @@
       <p>The worker has a 256 MiB memory budget. Record peak memory for both batch sizes so someone else can compare the results.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"CSV batch test"</span> <span class="option">--type</span> note <span class="option">--slug</span> <var>batch-test</var> \
   <span class="option">--message</span> <span class="string">"Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000."</span></code></pre>
-      <pre class="output"><code><span>mpf56zb21yh3</span></code></pre>
+      <pre class="output"><code>Added <span>mpf56zb21yh3</span> <var>note</var> CSV batch test</code></pre>
       <h4 id="fact">State the limit as a fact</h4>
       <p>The larger batch exceeded the budget by 96 MiB. Save that conclusion and link the test to it. The file name helps a future reader find the fact while editing the importer. The file need not exist in this example.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"A 2,000-row batch exceeds the worker's 256 MiB budget"</span> \
   <span class="option">--type</span> fact <span class="option">--slug</span> <var>memory-budget</var> <span class="option">--file</span> src/import.zig
 <b>lorebin</b> edit <var>batch-test</var> <span class="option">--link</span> <var>memory-budget</var></code></pre>
-      <pre class="output"><code><span>796ykrtnz09m</span>
+      <pre class="output"><code>Added <span>796ykrtnz09m</span> <var>fact</var> A 2,000-row batch exceeds the worker's 256 MiB budget
 Note "CSV batch test" supports fact "A 2,000-row batch exceeds the worker's 256 MiB budget"
-<span>mpf56zb21yh3</span> supports <span>796ykrtnz09m</span></code></pre>
+Updated <span>mpf56zb21yh3</span> <var>note</var> CSV batch test</code></pre>
       <h4 id="rule">Record the team's choice as a rule</h4>
       <p>The team chooses the largest tested size that fit. Give the setting a name with <code>--subject</code> and store the approved value in <code>--data</code> so a script can <a href="#batch-size">look it up</a>.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Limit CSV batches to 1,000 rows"</span> <span class="option">--type</span> rule \
   <span class="option">--slug</span> <var>batch-limit</var> <span class="option">--subject</span> csv.rows <span class="option">--data</span> <span class="string">'{"rows":1000}'</span> \
   <span class="option">--rationale</span> <span class="string">"Use the largest batch we tested that fit in 256 MiB."</span></code></pre>
-      <pre class="output"><code><span>bjfv7aw3enar</span></code></pre>
+      <pre class="output"><code>Added <span>bjfv7aw3enar</span> <var>rule</var> Limit CSV batches to 1,000 rows</code></pre>
       <p>Preview both directions before saving. Neither preview changes the files.</p>
       <pre class="commands"><code><b>lorebin</b> edit <var>batch-limit</var> <span class="option">--link</span> <var>memory-budget</var> <span class="option">--dry-run</span>
 <b>lorebin</b> edit <var>memory-budget</var> <span class="option">--link</span> <var>batch-limit</var> <span class="option">--dry-run</span></code></pre>
-      <pre class="output"><code>Rule "Limit CSV batches to 1,000 rows" assumes fact "A 2,000-row batch exceeds the worker's 256 MiB budget" (would add)
-<span>bjfv7aw3enar</span> assumes <span>796ykrtnz09m</span> (would add)
-Fact "A 2,000-row batch exceeds the worker's 256 MiB budget" informs rule "Limit CSV batches to 1,000 rows" (would add)
-<span>796ykrtnz09m</span> informs <span>bjfv7aw3enar</span> (would add)</code></pre>
+      <pre class="output"><code>Would update <span>bjfv7aw3enar</span> <var>rule</var> Limit CSV batches to 1,000 rows
+  <b>Would add</b>     assumes <span>796ykrtnz09m</span> A 2,000-row batch exceeds the worker's 256 MiB budget
+Would update <span>796ykrtnz09m</span> <var>fact</var> A 2,000-row batch exceeds the worker's 256 MiB budget
+  <b>Would add</b>     informs <span>bjfv7aw3enar</span> Limit CSV batches to 1,000 rows</code></pre>
       <p>The decision depends on the budget, so save the first link. Only the source record changes.</p>
       <pre class="commands"><code><b>lorebin</b> edit <var>batch-limit</var> <span class="option">--link</span> <var>memory-budget</var></code></pre>
       <pre class="output"><code>Rule "Limit CSV batches to 1,000 rows" assumes fact "A 2,000-row batch exceeds the worker's 256 MiB budget"
-<span>bjfv7aw3enar</span> assumes <span>796ykrtnz09m</span></code></pre>
+Updated <span>bjfv7aw3enar</span> <var>rule</var> Limit CSV batches to 1,000 rows</code></pre>
       <h4 id="task">Open a task to implement the rule</h4>
       <p>Use <code>--link</code> to connect a new memory as you save it. A task linked to a rule <strong>implements</strong> that rule. A file with one extra row tests whether the importer starts a second batch.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Split large CSV imports"</span> <span class="option">--slug</span> <var>split-csv</var> \
   <span class="option">--link</span> <var>batch-limit</var> <span class="option">--next</span> <span class="string">"Test a file with 1,001 rows."</span></code></pre>
       <pre class="output"><code>Task "Split large CSV imports" implements rule "Limit CSV batches to 1,000 rows"
-<span>cy0en8z25kyn</span></code></pre>
+Added <span>cy0en8z25kyn</span> <var>task</var> Split large CSV imports</code></pre>
       <p>Run <code>lorebin list</code> in a terminal to see the open task under Inbox and the other three records under Records.</p>
 
       <h3 id="trace">Trace a decision</h3>
       <p>Start at the batch limit and follow its links back to the test.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>batch-limit</var> <span class="option">--trace</span></code></pre>
-      <pre class="output tree detailed"><code><span>bjfv7aw3enar</span>          [rule]       <b>Starting memory</b>
-Limit CSV batches to 1,000 rows · <span>batch-limit</span>
+      <pre class="output tree detailed"><code><span>bjfv</span> <var>rule</var> Limit CSV batches to 1,000 rows · <span>batch-limit</span>
 │
-├── <span>796ykrtnz09m</span>      [fact]       1 step    <b>→ assumes</b>
-│   A 2,000-row batch exceeds the worker's 256 MiB budget · <span>memory-budget</span>
+├── <span>796y</span> <var>fact</var> A 2,000-row batch exceeds the worker's 256 MiB budget · <span>memory-budget</span>
+│     <b>Link</b>          → assumes
 │   │
-│   └── <span>mpf56zb21yh3</span>  [note]       2 steps   <b>← supports</b>
-│       CSV batch test · <span>batch-test</span>
+│   └── <span>mpf5</span> <var>note</var> CSV batch test · <span>batch-test</span>
+│         <b>Link</b>          ← supports
 │
-└── <span>cy0en8z25kyn</span>      [open task]  1 step    <b>← implements</b>
-    Split large CSV imports · <span>split-csv</span></code></pre>
+└── <span>cy0e</span> <var>open task</var> Split large CSV imports · <span>split-csv</span>
+      <b>Link</b>          ← implements</code></pre>
       <p><strong>One step crosses one link.</strong> The rule is the starting memory at depth 0. The fact and the task are each one step away. The test note is two steps away because you reach it through the fact. Each memory appears once at its shortest distance.</p>
       <p>Use <code class="nowrap">--follow reasons</code> to see the fact behind the rule and the test note that supports it. Use <code class="nowrap">--follow effects</code> to see the task that implements the rule.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>batch-limit</var> <span class="option">--follow</span> reasons
 <b>lorebin</b> show <var>batch-limit</var> <span class="option">--follow</span> effects</code></pre>
       <p>The arrows show the saved direction. Read <code>→</code> from parent to child and <code>←</code> from child to parent. The rule <strong>assumes</strong> the fact. The note <strong>supports</strong> that same fact. Open the note to see the measurements.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>batch-test</var> <span class="option">--brief</span></code></pre>
-      <pre class="output"><code>CSV batch test
-
-<span>mpf56zb21yh3</span> · note · <span>batch-test</span>
+      <pre class="output"><code><span>mpf56zb21yh3</span> <var>note</var> CSV batch test
+<span>batch-test</span>
 
 Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
       <p>The test tells you that 1,000 rows fit and 2,000 did not. It leaves the sizes in between untested.</p>
       <h4 id="recall-example">Find the test by its title</h4>
-      <p>In a new session you might remember the test but forget its slug. Search by title. This excerpt shows the matching note. Lorebin also lists the linked records below it.</p>
+      <p>In a new session you might remember the test but forget its slug. Search by title. This excerpt shows the matching note. Lorebin also lists the linked records below it and ends with a note about recorded checks.</p>
       <pre class="commands"><code><b>lorebin</b> recall <span class="string">"CSV batch test"</span> <span class="option">--limit</span> 1</code></pre>
-      <pre class="output"><code><span>mpf56zb21yh3</span>  [note]
-<b>  Title:</b>            CSV batch test
-<b>  Slug:</b>             <span>batch-test</span>
-<b>  Passage:</b>          Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.
-<b>  Verification:</b>     Unverified
-<b>  Path:</b>             .lorebin/records/<span>mpf56zb21yh3</span>/RECORD.md:11</code></pre>
-      <p><code>Unverified</code> means there is no recorded check. Read the note and confirm that the workload and software versions match yours. See <a href="#retest">Check the evidence</a> for how to record a check.</p>
+      <pre class="output"><code><span>mpf5</span> <var>note</var> CSV batch test
+  <b>Slug</b>          <span>batch-test</span>
+  <b>Updated</b>       29 Dec 2026
+  <b>Passage</b>       Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
+      <p>The last line says that the first result has no recorded check. Read the note and confirm that the workload and software versions match yours. See <a href="#retest">Check the evidence</a> for how to record a check.</p>
       <p>Another record might mention peak memory without mentioning CSV. Try a <a href="#expand">second search using words from the first matches</a>.</p>
       <pre class="commands"><code><b>lorebin</b> recall <span class="option">--local --expand</span> <span class="string">"CSV batch test"</span></code></pre>
       <h4 id="trace-leads">Look beyond the trace</h4>
@@ -285,14 +281,14 @@ Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
       <pre class="output"><code>{"trace":["batch-limit","memory-budget","batch-test"],"leads":[]}</code></pre>
       <p>The deeper trace reached the test through a saved link. A text match alone would not establish that connection.</p>
       <h4 id="impact">What if the worker gets 512 MiB?</h4>
-      <p>Start at the fact whose conditions changed. Add <code>--brief</code> for a tree of memory IDs, types and step counts. Each branch shows how you reached a memory from the starting point.</p>
+      <p>Start at the fact whose conditions changed. Add <code>--brief</code> for a tree of memory IDs and types. Each branch shows how you reached a memory from the starting point.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>memory-budget</var> <span class="option">--trace --brief</span></code></pre>
-      <pre class="output tree"><code><span>796ykrtnz09m</span>          [fact]     <b>Starting memory</b>
+      <pre class="output tree"><code><span>796y</span> <var>fact</var>
 │
-├── <span>bjfv7aw3enar</span>      [rule]     1 step
-│   └── <span>cy0en8z25kyn</span>  [task]     2 steps
+├── <span>bjfv</span> <var>rule</var>
+│   └── <span>cy0e</span> <var>task</var>
 │
-└── <span>mpf56zb21yh3</span>      [note]     1 step</code></pre>
+└── <span>mpf5</span> <var>note</var></code></pre>
       <p>The rule is now one step away. The task sits under the rule because that is how the trace reached it. If several paths reach the same memory, the tree shows the first shortest path. Omit <code>--brief</code> to see titles, link direction and warnings. Review the rule and repeat the test before raising the limit.</p>
       <p>Filter the links to find rules that assume the budget. Then check whether any other rules extend the batch limit.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>memory-budget</var> <span class="option">--relation</span> assumes
@@ -308,7 +304,7 @@ Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
       <h3 id="batch-size">Set a smaller batch size</h3>
       <p>The test mentions two sizes. To find the one the team approved, <a href="#decisions">look up the rule</a> for <code>csv.rows</code>.</p>
       <pre class="commands"><code><b>lorebin</b> resolve csv.rows</code></pre>
-      <pre class="output"><code>csv.rows  [resolved]        {"rows":1000}</code></pre>
+      <pre class="output"><code><span>csv.rows</span> <var>resolved</var> {"rows":1000}</code></pre>
       <p>Small workers now share memory with a second process. The team approves a 500-row limit for these workers. Add an exception that extends the default rule.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Limit small workers to 500 rows"</span> <span class="option">--type</span> rule \
   <span class="option">--slug</span> <var>small-worker</var> <span class="option">--subject</span> csv.rows <span class="option">--context</span> worker=small \
@@ -318,27 +314,30 @@ Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
       <pre class="commands"><code><b>lorebin</b> resolve csv.rows <span class="option">--context</span> worker=small
 <b>lorebin</b> resolve csv.rows <span class="option">--context</span> worker=standard
 <b>lorebin</b> resolve csv.rows</code></pre>
-      <pre class="output"><code>csv.rows  [resolved]        {"rows":500}
-csv.rows  [resolved]        {"rows":1000}
-csv.rows  [unknown]
-<b>  Missing context:</b>  worker</code></pre>
+      <pre class="output"><code><span>csv.rows</span> <var>resolved</var> {"rows":500}
+<span>csv.rows</span> <var>resolved</var> {"rows":1000}
+<span>csv.rows</span> <var>unknown</var>
+  <b>Missing</b>       worker</code></pre>
       <p>The small worker uses 500 rows and the standard worker uses 1,000. Without the worker type, Lorebin cannot tell which limit applies.</p>
       <p>A script can read the approved size for a standard worker with <code>jq</code>.</p>
       <pre class="commands"><code><b>lorebin</b> resolve csv.rows <span class="option">--context</span> worker=standard <span class="option">--json</span> \
   | <b>jq</b> <span class="option">-e</span> <span class="string">'.result | select(.status == "resolved") | .data.rows'</span></code></pre>
       <pre class="output"><code>1000</code></pre>
       <h4 id="maintenance">Pause the smaller limit during maintenance</h4>
-      <p>Suppose the second process stops for maintenance. The owner can pause the exception and explicitly allow the default limit while the worker has its full budget. Save the hold ID printed by the first command.</p>
+      <p>Suppose the second process stops for maintenance. The owner can pause the exception and explicitly allow the default limit while the worker has its full budget. Save the action ID printed by the first command. It identifies the hold.</p>
       <pre class="commands"><code><b>lorebin</b> timeline <var>small-worker</var> <span class="option">--hold --fallback</span> <var>batch-limit</var>
 <b>lorebin</b> resolve csv.rows <span class="option">--context</span> worker=small</code></pre>
-      <pre class="output"><code><span>gansrcrb29y2</span>
-csv.rows  [resolved]        {"rows":1000}</code></pre>
+      <pre class="output"><code>Held <span>v8w73tpc276d</span> <var>rule</var> Limit small workers to 500 rows
+  <b>Action</b>        <span>gansrcrb29y2</span>
+<span>csv.rows</span> <var>resolved</var> {"rows":1000}
+  <b>Fallback</b>      bjfv7aw3enar authorized by gansrcrb29y2 on v8w73tpc276d</code></pre>
       <p>The lookup also names the hold that authorized the fallback to 1,000 rows.</p>
-      <p>When the second process restarts, replace <code>HOLD</code> with your hold ID. Releasing that exact hold restores the exception if the default approval is unchanged.</p>
+      <p>When the second process restarts, replace <code>HOLD</code> with that action ID. Releasing that exact hold restores the exception if the default approval is unchanged.</p>
       <pre class="commands"><code><b>lorebin</b> timeline <var>small-worker</var> <span class="option">--release</span> <var>HOLD</var>
 <b>lorebin</b> resolve csv.rows <span class="option">--context</span> worker=small</code></pre>
-      <pre class="output"><code><span>12cp5t24remb</span>
-csv.rows  [resolved]        {"rows":500}</code></pre>
+      <pre class="output"><code>Released <span>v8w73tpc276d</span> <var>rule</var> Limit small workers to 500 rows
+  <b>Action</b>        <span>12cp5t24remb</span>
+<span>csv.rows</span> <var>resolved</var> {"rows":500}</code></pre>
 
       <h3 id="import-fix">Fix the importer</h3>
       <p>Look up the records associated with the file you plan to edit. The result includes the <a href="#fact">fact you linked to the file</a> earlier.</p>
@@ -346,15 +345,22 @@ csv.rows  [resolved]        {"rows":500}</code></pre>
       <p>The <a href="#task">import task</a> has a next step. Suppose the first patch loses data at the batch boundary. Append the failed attempt so the next person knows exactly what to reproduce.</p>
       <pre class="commands"><code><b>lorebin</b> edit <var>split-csv</var> <span class="option">--append</span> Attempts \
   <span class="option">--message</span> <span class="string">"The first patch dropped row 1,001."</span></code></pre>
-      <p>Suppose the importer runs on a standard worker. Read the <a href="#handoff">handoff</a> with that condition to see the next step and check the batch limit. This excerpt ends at the resolved value. The supporting records follow it.</p>
+      <p>Suppose the importer runs on a standard worker. Read the <a href="#handoff">handoff</a> with that condition to see the next step and check the batch limit. The last line counts the supporting records. Add <code>--all</code> to list them.</p>
       <pre class="commands"><code><b>lorebin</b> context <var>split-csv</var> <span class="option">--context</span> worker=standard</code></pre>
-      <pre class="output"><code><span>cy0en8z25kyn</span>  [open task]
-<b>  Title:</b>            Split large CSV imports
-<b>  Slug:</b>             <span>split-csv</span>
-<b>  Status:</b>           resume
-<b>  Attempts:</b>         The first patch dropped row 1,001.
-<b>  Next step:</b>        Test a file with 1,001 rows.
-csv.rows  [resolved]        {"rows":1000}</code></pre>
+      <pre class="output"><code><span>cy0en8z25kyn</span> <var>task</var> Split large CSV imports
+Open · <span>split-csv</span>
+Created 29 Dec 2026
+
+Attempts
+  The first patch dropped row 1,001.
+
+Next step
+  Test a file with 1,001 rows.
+
+Decisions
+  <span>csv.rows</span> <var>resolved</var> {"rows":1000}
+
+Not shown: 3 records this task needs. Use --all to list everything.</code></pre>
       <details id="task-file">
         <summary>View the task as Markdown</summary>
         <p>This excerpt shows the open task after the handoff. The <code>IMPLEMENTS</code> field points to the rule's permanent ID. The excerpt omits the timeline's <code>ACTION</code> lines.</p>
@@ -362,8 +368,8 @@ csv.rows  [resolved]        {"rows":1000}</code></pre>
 
 - TYPE: task
 - STATUS: OPEN
-- CREATED: 2026-12-21T01:03:47.651Z
-- UPDATED: 2026-12-21T01:04:28.778Z
+- CREATED: 2026-12-29T04:42:46.132Z
+- UPDATED: 2026-12-29T04:42:46.499Z
 - SLUG: split-csv
 - IMPLEMENTS: bjfv7aw3enar
 
@@ -413,7 +419,8 @@ The first patch dropped row 1,001.</code></pre>
       <h4 id="compare-example">Compare the new result with the budget</h4>
       <p>The new peak of 320 MiB still exceeds the 256 MiB budget. Record the <a href="#assess">assessment</a> on the fact's timeline using the same <code>NOTE</code> ID.</p>
       <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--assess</span> consistent <span class="option">--note</span> <var>NOTE</var></code></pre>
-      <pre class="output"><code><span>ah52dsx84vsk</span></code></pre>
+      <pre class="output"><code>Assessed <span>796ykrtnz09m</span> <var>fact</var> A 2,000-row batch exceeds the worker's 256 MiB budget
+  <b>Action</b>        <span>ah52dsx84vsk</span></code></pre>
       <p>Use <code>jq</code> to see what the assessment tells you about CSV 2.1.</p>
       <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--context</span> dependency.csv=2.1 <span class="option">--json</span> \
   | <b>jq</b> <span class="string">'.result.assessments[] | {judgment, standing, applicability}'</span></code></pre>
@@ -452,7 +459,7 @@ The first patch dropped row 1,001.</code></pre>
       <p>Before saving another record about the same issue, try <code>lorebin recall --similar "TITLE"</code>. The <code>add --check</code> command writes a record if it finds no likely duplicate.</p>
 
       <h2 id="links">Follow and edit links</h2>
-      <p>Run <code>lorebin show ID --trace</code> to follow <a href="#relations">typed relations</a> in both directions. Each record appears once, along the first shortest path to it. Arrows show the direction of the saved link. Use <code>--brief</code> to see just IDs, types and step counts.</p>
+      <p>Run <code>lorebin show ID --trace</code> to follow <a href="#relations">typed relations</a> in both directions. Each record appears once, along the first shortest path to it. Arrows show the direction of the saved link. Use <code>--brief</code> to see just IDs and types.</p>
       <p>By default a trace follows up to two steps and shows up to 30 memories, including the starting memory. Use <code>--depth 1</code> for direct neighbors, <code>--depth 0</code> for the starting memory alone or <code>--limit N</code> to change how many memories appear.</p>
       <p>Use <code>--relation VERB</code> alone to list matching direct links. Combine it with <code>--trace</code> to filter every step.</p>
       <h3 id="follow">Trace reasons and effects</h3>

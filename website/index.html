@@ -79,11 +79,11 @@
             </div>
             <pre class="shell" aria-label="Command and output excerpt"><code><b>$</b> lorebin recall <i>"CSV batch test"</i> <em>--limit</em> 1
 
-<b>mpf56zb21yh3</b>  <i>[note]</i>
-  <em>Title:</em>        CSV batch test
-  <em>Slug:</em>         batch-test
-  <em>Passage:</em>      Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.
-  <em>Verification:</em> Unverified</code></pre>
+<b>mpf5</b> <i>note</i> CSV batch test
+  <em>Slug</em>          <b>batch-test</b>
+  <em>Updated</em>       29 Dec 2026
+  <em>Passage</em>       Peak memory was 192 MiB for 1,000 rows
+                and 352 MiB for 2,000.</code></pre>
           </article>
           <article class="trace">
             <div class="agent">
@@ -109,12 +109,12 @@
             </div>
             <pre class="shell" aria-label="Command and condensed trace"><code><b>$</b> lorebin show <b>batch-limit</b> <em>--trace</em>
 
-<b>bjfv7aw3enar</b>  <i>[rule]</i>  Limit CSV batches to 1,000 rows
+<b>bjfv</b> <i>rule</i> Limit CSV batches to 1,000 rows
 │
-├── <i>[fact]</i>  <em>→ assumes</em>  memory-budget
-│   └── <i>[note]</i>  <em>← supports</em>  batch-test
+├── <b>796y</b> <i>fact</i> <em>→ assumes</em> <b>memory-budget</b>
+│   └── <b>mpf5</b> <i>note</i> <em>← supports</em> <b>batch-test</b>
 │
-└── <i>[task]</i>  <em>← implements</em>  split-csv</code></pre>
+└── <b>cy0e</b> <i>open task</i> <em>← implements</em> <b>split-csv</b></code></pre>
           </article>
           <article class="recheck">
             <div class="agent">
@@ -132,8 +132,8 @@
             </div>
             <pre class="shell" aria-label="Command and output excerpt"><code><b>$</b> lorebin list <em>--needs-me --dependency</em> <b>csv=2.1</b>
 
-<b>796ykrtnz09m</b>  <i>[fact]</i>
-A 2,000-row batch exceeds the worker's 256 MiB budget · memory-budget</code></pre>
+<b>796y</b> <i>fact</i> A 2,000-row batch exceeds the worker's 256 MiB
+          budget · <b>memory-budget</b></code></pre>
           </article>
           <article class="handoff">
             <div class="agent">
@@ -145,10 +145,14 @@ A 2,000-row batch exceeds the worker's 256 MiB budget · memory-budget</code></p
             </div>
             <pre class="shell" aria-label="Command and output excerpt"><code><b>$</b> lorebin context <b>split-csv</b>
 
-<b>cy0en8z25kyn</b>  <i>[open task]</i>
-  <em>Title:</em>      Split large CSV imports
-  <em>Attempts:</em>   The first patch dropped row 1,001.
-  <em>Next step:</em>  Test a file with 1,001 rows.</code></pre>
+<b>cy0en8z25kyn</b> <i>task</i> Split large CSV imports
+Open · <b>split-csv</b>
+
+Attempts
+  The first patch dropped row 1,001.
+
+Next step
+  Test a file with 1,001 rows.</code></pre>
           </article>
         </div>
       </section>

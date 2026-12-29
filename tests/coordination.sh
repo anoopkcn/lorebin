@@ -106,7 +106,7 @@ echo "$claim" | grep -Eq '^c-[0-9a-hjkmnp-tv-z]{12}$'
 reject 2 local_bin add "Reserved slug" --slug "$claim"
 local_bin show "$t" --json | jq -e --arg id "$claim" '.result | .claim.id == $id and (has("attempt") | not)' >/dev/null
 local_bin show "$t" | grep -Fq "claimed by $owner"
-local_bin show "$claim" | grep -Fq "active claim #1 · $owner"
+local_bin show "$claim" | grep -Fxq "Active, held by $owner"
 test "$claim" = "$(local_bin claim --agent "$owner" --request-id "$owner" --tag test)"
 test "$t" = "$(local_bin list --mine --agent "$owner" --quiet)"
 local_bin list --ready --json | jq -e '.result == [] and .claims == []' >/dev/null
@@ -459,7 +459,7 @@ suggested=$(east add --inbox "Review the workflow" --request-id suggest-work --j
     .result | select(.type == "task" and .status == "pending") | .id')
 test "$suggested" = "$(east add --inbox "Review the workflow" --request-id suggest-work --quiet)"
 west list --inbox --json | jq -e --arg id "$suggested" '.result | any(.id == $id and .kind == "task" and .status == "pending" and .actor == "alpha")' >/dev/null
-test "$(west list --inbox)" = "$suggested  [task]  Review the workflow"
+test "$(west list --inbox)" = "$suggested [task] Review the workflow"
 test -z "$(east list --inbox --quiet)"
 test "$suggested" = "$(east list --outbox --type task --quiet)"
 test -z "$(west list --outbox --quiet)"
@@ -474,14 +474,14 @@ west remove "$ongoing" >/dev/null
 east dismiss "$suggested" --withdraw >/dev/null
 test -z "$(east list --outbox --quiet)"
 test -z "$(east list --outbox --all --quiet)"
-test "$(east list --status withdrawn)" = "$suggested  [task]  Review the workflow"
+test "$(east list --status withdrawn)" = "$suggested [task] Review the workflow"
 test "$suggested" = "$(west list --inbox --status withdrawn --quiet)"
 suggestion=$(east add "Applied delta" --metric delta=3 --inbox)
 later=$(east add "Second observation" --metric delta=4 --inbox)
 private=$(east add --type fact "Keep in east" --draft)
-east show "$private" | grep -Fq "$private · private draft"
+east show "$private" | grep -Fxq "Private draft"
 east show "$private" --format markdown | grep -Fxq '# Keep in east'
-west show "$later" | grep -Fq "$later · pending suggestion · note"
+west show "$later" | grep -A1 -E "^$later \[note\] " | grep -Fxq "Pending suggestion"
 east list --json | jq -e '.result | .suggestions == [] and .drafts == []' >/dev/null
 east list --all --json | jq -e --arg draft "$private" '
     .result | [.drafts[].id] == [$draft] and [.suggestions[] | [.status, .direction]] == [["pending","sent"],["pending","sent"]]

@@ -50,7 +50,7 @@ lorebin add "Split large CSV imports into batches" \
 
 ### Pick up where you left off
 
-Run `lorebin context` to resume the only open task. If several tasks are open, choose one with `lorebin context ID`. A memory ID or slug shows what supports the memory and what depends on it. A question searches this checkout. Use `--file PATH` to find work and decisions associated with a file.
+Run `lorebin context` to resume the only open task. If several tasks are open, choose one with `lorebin context ID`. A memory ID or slug shows what depends on the memory and counts what supports it. Add `--all` to list everything. A question searches this checkout. Use `--file PATH` to find work and decisions associated with a file.
 
 ```sh
 lorebin context

@@ -130,9 +130,8 @@ new=$("$bin" add 'Allow two tries' --type rule --supersedes original --source yi
     any(.record.id == $finding and (.passages[0].text | contains("89 of 141")))
 ' >/dev/null
 "$bin" recall retain >"$tmp/recalled"
-grep -Fxq "  Superseded by:    $new" "$tmp/recalled"
-grep -Fxq "  Source:           $finding" "$tmp/recalled"
-grep -Fq "  Path:             .lorebin/records/$new/RECORD.md:" "$tmp/recalled"
+grep -Fxq "  Superseded by $new" "$tmp/recalled"
+grep -Fxq "  Source        $finding" "$tmp/recalled"
 "$bin" recall --broad retain --local --json | jq -e --arg old "$old" '.result.matches | all(.record.id != $old)' >/dev/null
 other=$("$bin" add 'Try once' --type rule --supersedes original)
 "$bin" recall retain --json | jq -e --arg new "$new" --arg other "$other" '
@@ -177,8 +176,8 @@ for query in 'earlier rejected' 'rejected row count'; do
     ' >/dev/null
 done
 "$bin" recall 'earlier rejected' >"$tmp/handoff"
-grep -Fq "Task:             $probe" "$tmp/handoff"
-grep -Fq "Resolution:       $outcome" "$tmp/handoff"
+grep -Fq "  Passage       $probe" "$tmp/handoff"
+grep -Fq "  Resolution    $outcome" "$tmp/handoff"
 for query in 'rejected' 'smoke rejected'; do
     "$bin" recall "$query" --json | jq -e --arg probe "$probe" --arg outcome "$outcome" '
         .result.matches[0].passages | map(.text) == [$outcome, $probe]
@@ -297,14 +296,13 @@ query="successful snapshot cluster replicas online staging"
     .matches[0].record.id == $first and any(.matches[]; .record.id == $second)' >/dev/null
 "$bin" recall 'snaphsot replicas' >paired
 grep -Fxq 'Spelling: snaphsot -> snapshot' paired
-test "$(grep -c 'Verification:' paired)" = 1
-grep -q 'All results unverified' paired
-grep -Fq '.lorebin/records/<ID>/RECORD.md' paired
-grep -Eq 'Line [0-9]+: +juniper had six replicas.' paired
-"$bin" recall snaphsot --limit 1 | grep -Fq ".lorebin/records/$snapshot/RECORD.md:"
+test "$(grep -c 'Verification' paired)" = 0
+grep -Eq "^(Neither result has a|None of these results has a|The first 2 results have no) recorded check\\.\$" paired
+grep -Fxq '  Passage       juniper had six replicas.' paired
+"$bin" recall snaphsot --limit 1 | grep -Eq "^$snapshot \[[a-z ]+\] "
 "$bin" timeline "$snapshot" --verify --dependency engine=1 >/dev/null
 "$bin" recall 'snapshot replicas' --limit 2 --dependency engine=2 >mixed
-test "$(grep -c 'Verification:' mixed)" = 2
+test "$(grep -Ec '^  Verification ' mixed)" = 2
 grep -Fq 'engine 1 -> 2' mixed
 "$bin" recall --broad --local --titles repilcas >titles 2>notice
 grep -q "$replicas" titles
@@ -312,7 +310,7 @@ grep -Fq 'Spelling: repilcas -> replicas' notice
 "$bin" recall --broad --local repilcas >preview 2>notice
 test ! -s notice
 grep -Fxq 'Spelling: repilcas -> replicas' preview
-grep -Fxq '  juniper had six replicas.' preview
+grep -Fxq '  Passage       juniper had six replicas.' preview
 "$bin" recall --broad --local --titles repilcas --json | jq -e --arg id "$replicas" '
     .result | .correction.to == "replicas" and .matches[0].id == $id' >/dev/null
 "$bin" recall 'replica' --json | jq -e '.result | .correction == null and (.matches | length) == 1' >/dev/null

@@ -43,7 +43,7 @@ cd "$tmp/checkout"
 test ! -e .lorebin/cache
 "$bin" sync >/dev/null
 matches=$("$bin" recall --broad --titles "passes alone")
-test "$matches" = "$id  $title"
+test "$matches" = "$id [task] $title · date-test"
 "$bin" show "${matches%% *}" --brief >"$tmp/summary"
 grep -Fq 'Clearing the test cache did not help.' "$tmp/summary"
 grep -Fq 'The date test fails when the time zone test runs first.' "$tmp/summary"

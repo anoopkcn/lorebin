@@ -3,7 +3,6 @@ const share = lorebin.http;
 const Session = @import("Session.zig");
 const std = @import("std");
 const mem = std.mem;
-const Io = std.Io;
 const Project = lorebin.storage.Project;
 const Registry = lorebin.storage.Registry;
 const Connections = lorebin.storage.Connections;
@@ -42,8 +41,7 @@ pub fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
         defer if (registry) |r| r.close();
         if (action == .init) {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
-            try out.term.writer.writeAll("Initialized ");
-            return terminal.line(out.term, .bold, ".lorebin/records/", .{});
+            return out.term.writer.writeAll("Initialized .lorebin/records/\n");
         }
         return out.projectInfo(project, registry);
     }
@@ -59,7 +57,7 @@ pub fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
             defer registry.close();
             const scope = try registry.searchScope(project, update);
             if (out.json) return out.result(.{ .scope = scope });
-            return terminal.line(out.term, .bold, "{t}", .{scope});
+            return out.term.writer.print("{t}\n", .{scope});
         }
         if (action == .connections) {
             try args.done();
@@ -72,12 +70,10 @@ pub fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
             var list = out.list();
             for (connections.suggested) |target| {
                 const path = try registry.location(target);
-                try list.item(target, "suggested", .yellow, path);
-                if (names.forCheckout(target, path)) |slug| try list.idField("Slug", slug);
+                try list.row(.{ .text = target }, "suggested project", path, names.forCheckout(target, path));
             }
             for (connected) |entry| {
-                try list.item(entry.project, "enabled", .green, entry.path);
-                if (entry.slug) |slug| try list.idField("Slug", slug);
+                try list.row(.{ .text = entry.project }, "project", entry.path, entry.slug);
                 if (entry.uses) |uses| try list.field("Uses", uses);
                 if (entry.provides) |provides| try list.field("Provides", provides);
             }
@@ -104,9 +100,8 @@ pub fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
         const enabled = action == .connect;
         const description = try Connections.set(project, target, uses, enabled);
         if (out.json) return out.result(.{ .target = target, .enabled = enabled, .uses = description });
-        var list = out.list();
-        try list.item(target, if (enabled) "enabled" else "disabled", if (enabled) .green else .dim, null);
-        if (description) |text| try list.field("Uses", text);
+        try out.receipt(if (enabled) "Connected" else "Disconnected", .green, target, "project", try registry.location(target));
+        if (description) |text| if (out.tty and !out.quiet) try out.list().field("Uses", text);
         return;
     }
 
@@ -126,8 +121,7 @@ pub fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
             defer registry.close();
             const path = try registry.forget(dir);
             if (out.json) return out.result(.{ .path = path });
-            try out.term.writer.writeAll("Forgot ");
-            return terminal.line(out.term, .bold, "{s}", .{path});
+            return out.term.writer.print("Forgot {s}\n", .{path});
         },
         .list, .discover => {
             const dir = if (action == .discover) try args.one() else blk: {
@@ -143,10 +137,10 @@ pub fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
             var list = out.list();
             for (entries) |e| {
                 const preferred = e.preferred orelse false;
-                const label: Str = if (!e.available) "unavailable" else if (preferred) "preferred" else "available";
-                try list.item(e.id, label, if (e.available) .green else .yellow, e.path);
-                if (e.slug) |slug| try list.idField("Slug", slug);
-                if (!e.available and preferred) try list.field("Preferred", "yes");
+                const label: Str = if (e.available)
+                    (if (preferred) "preferred project" else "project")
+                else if (preferred) "unavailable preferred project" else "unavailable project";
+                try list.row(.{ .text = e.id }, label, e.path, e.slug);
             }
         },
         else => unreachable,
@@ -161,11 +155,12 @@ pub fn runDoctor(args: *Args, refs: *Registry.References, out: Output) !void {
     const limit = try args.limit();
     if (args.values.items.len != 0) return invalid("Remove {s} from 'doctor'. Run 'lorebin doctor --help' for available checks.", .{args.values.items[0]});
     const report = try Doctor.diagnose(refs, options, limit);
-    if (out.json) try out.result(report) else try printDoctor(arena, out, report, all);
+    if (out.json) try out.result(report) else try printDoctor(refs, out, report, all);
     if (report.counts.fix != 0) return error.DoctorProblems;
 }
 
-fn printDoctor(arena: mem.Allocator, out: Output, report: Doctor.Report, all: bool) !void {
+fn printDoctor(refs: *Registry.References, out: Output, report: Doctor.Report, all: bool) !void {
+    const arena = refs.local.arena;
     const writer = out.term.writer;
     if (out.quiet) {
         var seen: std.StringHashMapUnmanaged(void) = .empty;
@@ -175,14 +170,24 @@ fn printDoctor(arena: mem.Allocator, out: Output, report: Doctor.Report, all: bo
         return;
     }
     const counts = report.counts;
-    try writer.print("{d} {s} checked   Fix {d}   Review {d}   Improve {d}\n", .{ report.checked, if (report.checked == 1) "memory" else "memories", counts.fix, counts.review, counts.improve });
+    try writer.print("{d} {s} checked.{s}\n", .{ report.checked, if (report.checked == 1) "memory" else "memories", try doctorSummary(arena, counts) });
     if (report.checks_deferred) {
         try writer.writeAll("Fix the unreadable records and rerun doctor to check links, evidence and merges.\n");
     } else switch (report.merge) {
-        .current => if (all) try writer.writeAll("Checked the current checkout only.\n"),
+        .current => {},
         .pending => try writer.writeAll("Compared the pending merge with both branches.\n"),
         .committed => try writer.writeAll("Compared the latest merge with both parents.\n"),
-        .unavailable => try terminal.line(out.term, .yellow, "Merge comparison incomplete. Check the original branches.", .{}),
+        .unavailable => try writer.writeAll("Merge comparison incomplete. Check the original branches.\n"),
+    }
+    var list = out.list();
+    if (out.tty) {
+        var ids: std.ArrayList(Str) = .empty;
+        for (report.findings) |finding| {
+            try ids.appendSlice(arena, finding.records);
+            for (finding.evidence) |entry| try ids.append(arena, entry.id);
+            for (finding.investigations) |task| try ids.append(arena, task.id);
+        }
+        list.abbreviateIds(refs.local, refs.registry, ids.items);
     }
     var remaining = report.findings;
     var omitted = report.omitted;
@@ -191,86 +196,119 @@ fn printDoctor(arena: mem.Allocator, out: Output, report: Doctor.Report, all: bo
         if (n == 0) continue;
         const section = remaining[0..n];
         remaining = remaining[n..];
-        const color: Io.Terminal.Color = switch (level) {
-            .fix => .red,
-            .review => .yellow,
-            .improve => .cyan,
-        };
-        try writer.writeByte('\n');
-        try terminal.line(out.term, color, "{s}", .{switch (level) {
-            .fix => "Fix",
-            .review => "Review",
-            .improve => "Improve",
-        }});
+        switch (level) {
+            .fix => try list.heading("Fix", .red),
+            .review => try list.heading("Review", .yellow),
+            .improve => try list.heading("Improve", null),
+        }
         if (all or level != .improve) {
             const shown = if (!all and level == .review) @min(10, n) else n;
-            for (section[0..shown]) |finding| try displayFinding(arena, out, finding, all);
+            var gap = false;
+            for (section[0..shown], 0..) |finding, i| {
+                if (gap or (i != 0 and level != .fix)) try writer.writeByte('\n');
+                try displayFinding(arena, out, &list, finding, all);
+                gap = (all or level == .review) and (i + 1 == shown or section[i + 1].kind != finding.kind);
+                if (!gap) continue;
+                try writer.writeByte('\n');
+                try list.hint(finding.action);
+            }
             omitted += n - shown;
             continue;
         }
         var groups: std.EnumArray(Doctor.Kind, usize) = .initFill(0);
         for (section) |finding| groups.getPtr(finding.kind).* += 1;
+        const width = std.fmt.count("{d}", .{mem.max(usize, &groups.values)});
         for (std.enums.values(Doctor.Kind)) |kind| {
             const count = groups.get(kind);
             if (count == 0) continue;
+            const one = count == 1;
             const label: Str = switch (kind) {
-                .missing_evidence => "Missing evidence",
-                .untested_fact => "Facts without recorded tests",
-                .missing_rationale => "Rules without a rationale",
-                .missing_result => "Test tasks without a result note",
-                .unknown_field => "Unrecognized fields",
+                .missing_evidence => if (one) "fact without evidence" else "facts without evidence",
+                .untested_fact => if (one) "fact without recorded tests" else "facts without recorded tests",
+                .missing_rationale => if (one) "rule without a rationale" else "rules without a rationale",
+                .missing_result => if (one) "test task without a result note" else "test tasks without a result note",
+                .unknown_field => if (one) "unrecognized field" else "unrecognized fields",
                 else => unreachable,
             };
-            try writer.print("  {s}  {d}\n", .{ label, count });
+            const text = try arena.print("{d}", .{count});
+            try writer.splatByteAll(' ', 2 + width - text.len);
+            try writer.print("{s} {s}\n", .{ text, label });
         }
     }
-    if (omitted != 0) try writer.print("\n{d} more findings.\n", .{omitted});
-    if (omitted != 0 or (!all and counts.improve != 0)) try writer.writeAll("Run 'lorebin doctor --all' for details.\n");
+    if (omitted == 0 and (all or counts.improve == 0)) return;
+    try writer.writeByte('\n');
+    const more = if (omitted != 0) try arena.print("{d} more finding{s}. ", .{ omitted, if (omitted == 1) "" else "s" }) else "";
+    try list.hint(try arena.print("{s}Run 'lorebin doctor --all' for details.", .{more}));
 }
 
-fn displayFinding(arena: mem.Allocator, out: Output, f: Doctor.Finding, all: bool) !void {
-    const w = out.term.writer;
+fn doctorSummary(arena: mem.Allocator, counts: Doctor.Counts) !Str {
+    if (counts.fix + counts.review + counts.improve == 0) return " No problems found.";
+    var parts: std.ArrayList(Str) = .empty;
+    if (counts.fix != 0) try parts.append(arena, try arena.print("{d} need{s} fixing", .{ counts.fix, if (counts.fix == 1) "s" else "" }));
+    if (counts.review != 0) try parts.append(arena, try arena.print("{d} need{s} review", .{ counts.review, if (counts.review == 1) "s" else "" }));
+    if (counts.improve != 0) try parts.append(arena, try arena.print("{d} could be improved", .{counts.improve}));
+    const items = parts.items;
+    return switch (items.len) {
+        1 => arena.print(" {s}.", .{items[0]}),
+        2 => arena.print(" {s} and {s}.", .{ items[0], items[1] }),
+        else => arena.print(" {s}, {s} and {s}.", .{ items[0], items[1], items[2] }),
+    };
+}
+
+fn displayFinding(arena: mem.Allocator, out: Output, list: *Output.List, f: Doctor.Finding, all: bool) !void {
     if (f.level == .fix) {
         const reason = if (f.target) |target| try arena.print("{s} {s}", .{ f.reason, target }) else f.reason;
         try out.location(try arguments.displayPath(arena, f.path), f.line, .red, reason);
     } else if (f.check) |check| {
-        var list = out.list();
-        try list.header(check.id, "stale", .yellow, check.title, null);
-        try list.field("Last check", check.at orelse check.verified orelse "Not recorded");
+        try list.row(list.displayKey(check.id), if (f.evidence.len != 0) @tagName(f.evidence[0].type) else "record", check.title, null);
+        const checked = check.at orelse check.verified;
+        try list.field("Last check", if (checked) |at| try terminal.date(arena, at, .day) else "Not recorded");
         if (all) {
-            for (check.changed) |c| try list.warningField("Recheck", try c.describe(arena), null);
+            for (check.changed) |c| try list.field("Changed", try c.describe(arena));
             for (check.unknown) |c| try list.field("Unknown", try c.describe(arena));
-        } else try list.warningField("Recheck", f.reason, null);
-    } else {
-        try w.print("  {s}\n", .{f.reason});
-    }
+        } else {
+            const cap = 5;
+            var names: std.ArrayList(Str) = .empty;
+            for (check.changed[0..@min(cap, check.changed.len)]) |c| {
+                try names.append(arena, if (c.recorded != null)
+                    try c.describe(arena)
+                else if (eq(c.reason, "removed"))
+                    try arena.print("{s} (removed)", .{c.name})
+                else
+                    c.name);
+            }
+            const more = if (check.changed.len > cap) try arena.print(" and {d} more", .{check.changed.len - cap}) else "";
+            try list.field("Changed", try arena.print("{s}{s}", .{ try mem.join(arena, ", ", names.items), more }));
+        }
+    } else try list.wrapped(0, f.reason, null);
     if (f.context.len != 0) {
-        try w.writeAll("  Example context");
-        for (f.context) |c| try w.print("  {s}={s}", .{ c.name, c.value });
-        try w.writeByte('\n');
+        const conditions = try arena.alloc(Str, f.context.len);
+        for (conditions, f.context) |*text, c| text.* = try arena.print("{s}={s}", .{ c.name, c.value });
+        try list.field("Context", try mem.join(arena, " ", conditions));
     }
     if (f.check == null and (all or f.level == .review or f.kind == .rule_conflict)) {
         const n = if (all) f.evidence.len else @min(3, f.evidence.len);
+        list.indent = 2;
+        list.key_width = 0;
+        for (f.evidence[0..n]) |entry| list.measure(entry.id);
         for (f.evidence[0..n]) |entry| {
-            try w.print("  {s}  {s}", .{ entry.id, entry.title });
-            if (all) if (entry.subject) |subject| try w.print("  {s}", .{subject});
-            if (all) for (entry.conditions) |condition| try w.print("  {s}={s}", .{ condition.name, condition.value });
+            try list.typedRow(list.displayKey(entry.id), entry.type, entry.title, null);
+            if (all) if (entry.subject) |subject| try list.field("Subject", subject);
+            if (all) for (entry.conditions) |condition| try list.field("Context", try arena.print("{s}={s}", .{ condition.name, condition.value }));
             if (entry.run) |run_info| {
-                try w.print("  {s}  {s}", .{ run_info.producer, run_info.run });
-                if (run_info.event) |event| try w.print("  {s}", .{event});
+                const event = if (run_info.event) |name| try arena.print(" {s}", .{name}) else "";
+                try list.field("Run", try arena.print("{s} {s}{s}", .{ run_info.producer, run_info.run, event }));
             }
-            if (!entry.data.empty()) try w.print("  {s}", .{entry.data.bytes});
-            try w.writeByte('\n');
+            if (!entry.data.empty()) try list.field("Data", entry.data.bytes);
             if (all) for (entry.assessments) |row| {
-                try w.print("    {s}  {t}  {t}", .{ row.reviewer, row.judgment, row.standing });
-                if (row.applicability) |scope| try w.print("  {t}", .{scope});
-                try w.print("  {s}\n", .{row.note});
+                const scope = if (row.applicability) |value| try arena.print(", {t}", .{value}) else "";
+                try list.field("Assessment", try arena.print("{t} ({t}{s}) by {s} on {s}", .{ row.judgment, row.standing, scope, row.reviewer, try list.reference(arena, row.note) }));
             };
         }
-        if (n < f.evidence.len) try w.print("  and {d} more records\n", .{f.evidence.len - n});
+        list.indent = 0;
+        if (n < f.evidence.len) try list.line(try arena.print("{d} more records", .{f.evidence.len - n}), .dim);
     }
-    for (f.investigations) |task| try w.print("  Open task  {s}  {s}\n", .{ task.id, task.title });
-    if (all or f.level == .review) try w.print("  {s}\n", .{f.action});
+    for (f.investigations) |task| try list.field("Open task", try arena.print("{s} {s}", .{ list.displayKey(task.id).text, task.title }));
 }
 
 fn runTimeline(client: Session, args: *Args, out: Output) !void {
@@ -308,7 +346,21 @@ fn runTimeline(client: Session, args: *Args, out: Output) !void {
     };
     if (change != null) {
         if (out.json) return out.result(.{ .id = reply.id, .record = reply.record });
-        return out.printId(reply.id.?);
+        const verb: Str = switch (change.?.operation) {
+            .plan => "Planned",
+            .start => "Started",
+            .complete => "Completed",
+            .cancel => "Cancelled",
+            .assess => "Assessed",
+            .withdraw => "Withdrew",
+            .hold => "Held",
+            .release => "Released",
+        };
+        const saved = reply.record orelse return out.receiptId(verb, reply.id.?);
+        if (!out.tty or out.quiet) return out.printId(reply.id.?);
+        try out.announce(verb, .green, saved.id, @tagName(saved.type), saved.title);
+        if (!eq(saved.id, reply.id.?)) try out.list().idField("Action", reply.id.?);
+        return;
     }
     const rec = try Record.parseStored(arena, reply.id.?, reply.body.?, null);
     var timeline = Timeline.fromRecord(rec);
@@ -327,42 +379,71 @@ fn runTimeline(client: Session, args: *Args, out: Output) !void {
             .blocked_actions = actions.blocked_actions,
         });
     }
+    if (out.quiet) {
+        if (timeline.claim) |lease| try out.printId(lease.id);
+        for (timeline.actions) |a| try out.printId(a.id);
+        return;
+    }
     const w = out.term.writer;
-    if (timeline.claim) |lease| {
-        if (out.quiet) try out.printId(lease.id) else try w.print("{s}  [present]  claim · {s}\n", .{ lease.id, lease.actor });
-    }
-    var assessments = reply.assessments;
-    for (timeline.actions) |a| {
-        if (out.quiet) {
-            try out.printId(a.id);
-            continue;
+    var list = out.list();
+    try list.row(.{ .text = rec.summary.id }, @tagName(rec.summary.type), rec.summary.title, null);
+    list.indent = 2;
+    var names: usize = if (timeline.claim == null) 0 else "claim".len;
+    for (timeline.actions) |a| names = @max(names, a.action.len);
+    for (std.enums.values(Timeline.Action.Period)) |period| {
+        const held = if (period == .present) timeline.claim else null;
+        var started = false;
+        if (held) |lease| {
+            started = true;
+            try list.heading("Present", null);
+            try printStep(&list, lease.id, "claim", names, null, lease.actor);
         }
-        const stamp = a.started orelse a.created;
-        const actor = if (a.completed) |end| end.actor else stamp.actor;
-        const at = if (a.completed) |end| end.at else stamp.at;
-        try w.print("{s}  [{t}]  {s}", .{ a.id, a.period(), a.action });
-        if (a.completed) |end| try w.print(" · {t}", .{end.outcome});
-        if (actor) |who| try w.print(" · {s}", .{who});
-        try w.print(" · {s}", .{at});
-        if (a.trigger) |trigger| switch (trigger) {
-            .changed => |c| try w.print(" · when {s} changes from {s}", .{ c.name, c.value }),
-            .closed => |id| try w.print(" · after {s} closes", .{id}),
-        };
-        if (a.due) |due| try w.print(" · due {s}", .{due});
-        if (assessments.len > 0 and eq(assessments[0].id, a.id)) {
-            const row = assessments[0];
-            assessments = assessments[1..];
-            try w.print(" · {t} · {s} · {t}", .{ row.judgment, mem.sliceTo(row.note, '@'), row.standing });
-            if (row.applicability) |scope| try w.print(" · {t}", .{scope});
-        }
-        if (Record.Standing.protected(a.action) or eq(a.action, "close")) {
-            for ([_]Str{ "assessment", "hold", "fallback", "result", "reason" }) |key| {
-                if (a.get(key)) |v| try w.print(" · {s} {s}", .{ key, v });
+        for (timeline.actions) |a| {
+            if (a.period() != period) continue;
+            if (!started) try list.heading(switch (period) {
+                .past => "Past",
+                .present => "Present",
+                .future => "Future",
+            }, null);
+            started = true;
+            const stamp = a.started orelse a.created;
+            const actor = if (a.completed) |end| end.actor else stamp.actor;
+            const at = if (a.completed) |end| end.at else stamp.at;
+            try printStep(&list, a.id, a.action, names, try terminal.date(arena, at, .minute), actor);
+            if (a.completed) |end| if (end.outcome != .succeeded) try list.field("Outcome", @tagName(end.outcome));
+            if (a.trigger) |trigger| try list.field("When", switch (trigger) {
+                .changed => |c| try arena.print("{s} changes from {s}", .{ c.name, c.value }),
+                .closed => |id| try arena.print("{s} closes", .{id}),
+            });
+            if (a.due) |due| try list.field("Due", try terminal.date(arena, due, .minute));
+            for (reply.assessments) |row| {
+                if (!eq(row.id, a.id)) continue;
+                const scope = if (row.applicability) |value| try arena.print(", {t}", .{value}) else "";
+                try list.field("Judgment", try arena.print("{t} ({t}{s})", .{ row.judgment, row.standing, scope }));
+                try list.idField("Note", mem.sliceTo(row.note, '@'));
             }
+            if (Record.Standing.protected(a.action) or eq(a.action, "close")) {
+                for ([_]Str{ "assessment", "hold", "fallback", "result", "reason" }, [_]Str{ "Assessment", "Hold", "Fallback", "Result", "Reason" }) |key, label| {
+                    if (a.get(key)) |v| try list.field(label, v);
+                }
+            }
+            if (a.completed == null and !a.statement.eql(timeline.statement)) try list.field("Changed", "The statement changed after this action was added");
         }
-        if (a.completed == null and !a.statement.eql(timeline.statement)) try w.writeAll(" · statement changed");
-        try w.writeByte('\n');
     }
+    if (timeline.actions.len == 0 and timeline.claim == null) try w.writeAll("\nNo recorded actions.\n");
+}
+
+fn printStep(list: *Output.List, id: Str, action: Str, width: usize, at: ?Str, actor: ?Str) !void {
+    const w = list.term.writer;
+    try w.splatByteAll(' ', list.indent);
+    try terminal.write(list.term, .id, id);
+    try w.print(" {s}", .{action});
+    if (at) |time| {
+        try w.splatByteAll(' ', width - action.len + 1);
+        try w.writeAll(time);
+    }
+    if (actor) |name| try terminal.print(list.term, .dim, " · {s}", .{name});
+    try w.writeByte('\n');
 }
 
 pub fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
@@ -412,7 +493,7 @@ pub fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
         }
         const id = try p.readProjectId("id");
         if (out.json) return out.result(.{ .project = id, .url = try s.setting("url") });
-        return out.printId(id.?);
+        return out.receiptId(if (cmd.project == .join) "Joined" else "Left", id.?);
     }
     if (cmd == .policy) {
         const sub = cmd.policy;
@@ -464,7 +545,7 @@ pub fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
     if (cmd == .suggestion) {
         const dry = args.remove("--dry-run") != null;
         try args.done();
-        if (try c.shared()) return listing.displaySuggestions(out, .process, try c.process(dry));
+        if (try c.shared()) return listing.displayAccepted(out, try c.process(dry), dry);
         if (try s.acceptance() != .automatic) return error.AcceptanceDisabled;
         const reg = try checkout.registry(init, p, !dry);
         defer reg.close();
@@ -477,7 +558,7 @@ pub fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
             const accepted = if (dry) item else try Suggestion.accept(reg, s, item.id, .{ .actor = c.actor, .expected = item.type, .reviewed = item.content() });
             try rows.append(p.arena, .{ .id = item.id, .kind = item.type, .title = item.title, .actor = item.state.sender, .status = @tagName(accepted.state.status), .record = accepted.state.record_id });
         }
-        return listing.displaySuggestions(out, .process, .{ .suggestions = rows.items });
+        return listing.displayAccepted(out, .{ .suggestions = rows.items }, dry);
     }
     if (cmd == .task and cmd.task != .list) return runTaskMutation(c, args, out);
     return runTaskQuery(c, args, out);
@@ -565,10 +646,10 @@ fn loadDependents(c: Session) ![]const Connected {
 fn printFinished(c: Session, out: Output, record: Record.Summary) !void {
     const dependents = loadDependents(c) catch |err| if (err == error.OutOfMemory) return err else &.{};
     if (out.json) return out.writeJson(.{ .version = Output.json_version, .result = record, .dependents = dependents });
-    try out.printId(record.id);
+    try out.saved("Finished", record);
     if (out.quiet or dependents.len == 0) return;
-    diagnostic(.bold, "Connected projects that use this one:", .{});
-    for (dependents) |item| diagnostic(.dim, "  {s}: {s}", .{ item.slug orelse item.project, item.provides.? });
+    diagnostic(null, "Connected projects that use this one:", .{});
+    for (dependents) |item| diagnostic(null, "  {s}: {s}", .{ item.slug orelse item.project, item.provides.? });
     diagnostic(.dim, "If you changed any of this, send a suggestion with 'lorebin add TITLE --to PROJECT --source ID --message TEXT'.", .{});
 }
 
@@ -577,7 +658,7 @@ fn runTaskMutation(c: Session, args: *Args, out: Output) !void {
     const reply = try c.mutate(command);
     switch (command) {
         .finish => return printFinished(c, out, reply.record orelse return error.InvalidResponse),
-        .reopen => return out.saved(reply.record orelse return error.InvalidResponse),
+        .reopen => return out.saved("Reopened", reply.record orelse return error.InvalidResponse),
         .claim, .renew, .release => {},
         else => unreachable,
     }
@@ -596,14 +677,20 @@ fn runTaskMutation(c: Session, args: *Args, out: Output) !void {
         .request_id = reply.request_id,
         .workflow = if (reply.workflows.len != 0) reply.workflows[0].workflow else null,
     });
-    const w = out.term.writer;
     if (reply.empty) {
-        if (out.tty and !out.quiet) try w.writeAll("No work is ready.\n");
+        if (out.tty and !out.quiet) try out.term.writer.writeAll("No work is ready.\n");
         return;
     }
     const id = reply.id orelse return error.InvalidResponse;
-    if (out.tty and !out.quiet and reply.record != null) return w.print("Claimed {s}  {s}\nClaim   {s}\n", .{ reply.record.?.id, reply.record.?.title, id });
-    try out.printId(id);
+    const verb: Str = switch (command) {
+        .claim => "Claimed",
+        .renew => "Renewed",
+        else => "Released",
+    };
+    const task = reply.record orelse return out.receiptId(verb, id);
+    if (!out.tty or out.quiet) return out.printId(id);
+    try out.announce(verb, .green, task.id, @tagName(task.type), task.title);
+    if (command != .release) try out.list().advice("Next", try c.state.project.arena.print("When the work is done, run 'lorebin finish {s}'.", .{id}));
 }
 
 fn taskListOptions(args: *Args, p: Project, out: Output) !lorebin.commands.Tasks {
@@ -647,11 +734,7 @@ fn runTaskQuery(c: Session, args: *Args, out: Output) !void {
         const mode: Str = if (url != null) "joined" else if (reply.authority != null) "host" else "standalone";
         const open = if (reply.overview) |view| view.items.counts.tasks else reply.items.len;
         if (out.json) return out.result(.{ .mode = mode, .url = url, .project = reply.project, .generation = reply.generation, .actor = reply.actor, .open = open, .claims = reply.claims });
-        try w.print("Mode      {s}\n", .{mode});
-        if (url) |address| try w.print("Service   {s}\n", .{address});
-        try w.print("Project   {s}\nAgent     {s}\nOpen      {d}\nClaimed   {d}\n", .{ reply.project orelse return error.InvalidResponse, reply.actor orelse return error.InvalidResponse, open, reply.claims.len });
-        for (reply.claims) |a| try w.print("{s}  {s}  {s}\n", .{ a.task, a.id, a.actor });
-        return;
+        return printStatus(c, out, reply, url, mode, open);
     }
     if (out.json) return out.writeJson(.{
         .version = Output.json_version,
@@ -668,25 +751,92 @@ fn runTaskQuery(c: Session, args: *Args, out: Output) !void {
         if (reply.overview) |view| return listing.printRows(view, out);
         return listing.printRecordRows(c.init, p, out, reply.items);
     }
-    if (out.quiet) if (reply.body) |revisions| try out.printId(revisions);
+    if (out.quiet) {
+        if (reply.body) |revisions| try out.printId(revisions);
+        for (reply.items) |rec| try out.printId(rec.revision);
+        for (reply.archived) |rev| try out.printId(rev);
+        return;
+    }
+    return printHistory(p, out, query.history.id, reply);
+}
+
+fn printStatus(c: Session, out: Output, reply: lorebin.Reply, url: ?Str, mode: Str, open: usize) !void {
+    const p = c.state.project;
+    const id = reply.project orelse return error.InvalidResponse;
+    var list = out.list();
+    const registry = Registry.openLocal(c.init, p);
+    defer if (registry) |r| r.close();
+    if (registry) |r| if ((try r.slugs()).forCheckout(id, p.path)) |slug| {
+        try out.term.writer.writeAll(slug);
+        try terminal.write(out.term, .dim, " · ");
+    };
+    try terminal.write(out.term, .id, id);
+    try terminal.line(out.term, .dim, " · {s}", .{mode});
+    try out.term.writer.writeByte('\n');
+    if (url) |address| try list.property("Service", address);
+    try list.property("Agent", reply.actor orelse return error.InvalidResponse);
+    try list.property("Open tasks", if (open == 0) "none" else try p.arena.print("{d}", .{open}));
+    if (reply.claims.len == 0) return;
+    try list.heading("Claimed", null);
+    for (reply.claims) |claim| {
+        try out.term.writer.writeAll("  ");
+        try terminal.write(out.term, .id, claim.task);
+        try out.term.writer.writeByte(' ');
+        try terminal.write(out.term, .id, claim.id);
+        try terminal.line(out.term, .dim, " · {s}", .{claim.actor});
+    }
+}
+
+fn printHistory(p: Project, out: Output, id: Str, reply: lorebin.Reply) !void {
+    const arena = p.arena;
+    const w = out.term.writer;
+    const current = try p.readIfPresent(id);
+    const latest = if (current) |rec| rec.summary else if (reply.items.len != 0) reply.items[0] else null;
+    var list = out.list();
+    if (latest) |rec| {
+        try list.row(.{ .text = id }, @tagName(rec.type), rec.title, null);
+    } else try out.printId(id);
+    if (reply.items.len + reply.archived.len != 0) try list.heading("Revisions", null);
+    const width: usize = if (out.tty) 12 else 64;
     for (reply.items, 0..) |rec, i| {
-        if (out.quiet) {
-            try out.printId(rec.revision);
-        } else {
-            try w.print("{s}  {s}  {s}", .{ rec.revision, rec.updated, rec.title });
-            if (i < reply.workflows.len) try w.print("  {t}", .{reply.workflows[i].workflow.phase()});
-            try w.writeByte('\n');
-        }
+        try w.writeAll("  ");
+        try terminal.write(out.term, .id, rec.revision[0..@min(width, rec.revision.len)]);
+        try w.print(" {s}", .{try terminal.date(arena, rec.updated, .minute)});
+        if (i < reply.workflows.len) try terminal.print(out.term, .dim, " · {t}", .{reply.workflows[i].workflow.phase()});
+        try w.writeByte('\n');
     }
     for (reply.archived) |rev| {
-        if (out.quiet) try out.printId(rev) else try w.print("{s}  archived (use --revision with --format markdown)\n", .{rev});
+        try w.writeAll("  ");
+        try terminal.write(out.term, .id, rev[0..@min(width, rev.len)]);
+        try w.writeAll(" archived\n");
     }
-    if (!out.quiet) {
-        for (reply.claims) |claim| {
-            try w.print("{s}  {s}  {s}  {s}\n", .{ claim.id, claim.actor, claim.status, claim.reason orelse "" });
-        }
-        for (reply.reports) |report| {
-            try w.print("{s}  {s}  {t}  {s}\n", .{ report.id, report.claim, report.check, report.revision });
-        }
+    var titles: std.ArrayList(Str) = .empty;
+    var newer = latest;
+    for (reply.items) |older| {
+        if (!eq(older.title, newer.?.title))
+            try titles.append(arena, try arena.print("{s} (until {s})", .{ older.title, try terminal.date(arena, newer.?.updated, .day) }));
+        newer = older;
     }
+    if (titles.items.len != 0) try list.heading(if (titles.items.len == 1) "Earlier title" else "Earlier titles", null);
+    for (titles.items) |title| try list.line(title, null);
+    if (reply.claims.len != 0) try list.heading("Claims", null);
+    for (reply.claims) |claim| {
+        const reason = if (claim.reason) |text| try arena.print(" ({s})", .{text}) else "";
+        try w.writeAll("  ");
+        try terminal.write(out.term, .id, claim.id);
+        try w.print(" {s}{s}", .{ claim.status, reason });
+        try terminal.line(out.term, .dim, " · {s}", .{claim.actor});
+    }
+    if (reply.reports.len != 0) try list.heading("Checks", null);
+    for (reply.reports) |report| {
+        try w.writeAll("  ");
+        try terminal.write(out.term, .id, report.id);
+        try w.print(" {t}", .{report.check});
+        try terminal.write(out.term, .dim, " · ");
+        try terminal.line(out.term, .id, "{s}", .{report.claim});
+    }
+    if (reply.items.len + reply.archived.len < 2) return;
+    try w.writeByte('\n');
+    if (out.tty and current != null) list.abbreviateIds(p, null, &.{id});
+    try list.hint(try arena.print("To read one, run 'lorebin show {s} --revision HASH --format markdown'.", .{list.displayKey(id).text}));
 }

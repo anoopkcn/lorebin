@@ -151,12 +151,12 @@ mkdir "$tmp/grammar"
         any(.record.slug=="from-rule" and .via.properties.constraint and .via.relation=="assumes") and
         any(.record.slug=="from-task" and .depth==2) and all(.record.slug!="to-note")' trace >/dev/null
     "$bin" show to-fact --trace >compact
-    grep -Eq '\[rule\] +1 step +← assumes \(constraint\)$' compact
-    grep -Eq '\[open task\] +2 steps +← implements$' compact
-    grep -Fq 'Context: unknown' compact
+    grep -Eq '^(│| )     Link +← assumes \(constraint\)$' compact
+    grep -Eq '^(│| )   (│| )     Link +← implements$' compact
+    grep -Eq ' Context +unknown$' compact
     "$bin" show to-fact --trace --brief >brief
-    grep -Eq '^[a-z0-9]+ +\[fact\] +Starting memory$' brief
-    grep -Eq '(├|└)── [a-z0-9]+ +\[task\] +2 steps$' brief
+    grep -Eq '^[a-z0-9]+ \[fact\]$' brief
+    grep -Eq '^(│| )   (├|└)── [a-z0-9]+ \[task\]$' brief
     "$bin" show -b to-fact --trace | cmp - brief
     "$bin" show to-fact --trace --brief --json >brief-json
     jq -e --slurpfile full trace '
@@ -200,7 +200,7 @@ mkdir "$tmp/grammar"
     "$bin" sync "$new" >/dev/null
     "$bin" show "$old" --trace --json | jq -e '
         .result.matches[1].via | .relation=="qualifies" and .properties=={supersedes:true}' >/dev/null
-    "$bin" show "$old" --trace | grep -Fxq "Superseded by: $new"
+    "$bin" show "$old" --trace | grep -Fq "  Superseded by $new"
     "$bin" show "$old" --follow effects --json | jq -e --arg id "$new" '.result.matches[1].record.id==$id' >/dev/null
     "$bin" show "$new" --follow reasons --json | jq -e --arg id "$old" '.result.matches[1].record.id==$id' >/dev/null
     "$bin" show "$new" --follow effects --json | jq -e '.result.matches|length==1' >/dev/null
@@ -214,16 +214,17 @@ mkdir "$tmp/grammar"
     reject edit "$old" --supersedes newer
     "$bin" doctor
     "$bin" edit from-fact --contradicts to-fact --supersedes to-fact >/dev/null
-    "$bin" edit from-fact --remove-contradicts to-fact --remove-supersedes to-fact >out
-    test "$(grep -c '(updated)' out)" = 2
+    "$bin" edit from-fact --remove-contradicts to-fact --remove-supersedes to-fact >out 2>err
+    test "$(cat out)" = "$("$bin" show from-fact --json | jq -r .result.record.id)"
+    test "$(grep -c '(updated)' err)" = 2
     "$bin" show from-fact --full --json | jq -e '.result.links | length==1 and .[0].properties=={}' >/dev/null
     "$bin" edit from-fact --supersedes to-fact >/dev/null
     "$bin" edit from-fact --unlink to-fact --link to-fact >/dev/null
     "$bin" show from-fact --full --json | jq -e '.result.links | length==1 and .[0].properties=={}' >/dev/null
     before=$("$bin" show from-task --json | jq -r .result.record.revision)
-    "$bin" edit from-task --title "Changed" --unlink from-rule --link to-fact --source to-note --dry-run >out
-    grep -Fq 'would update' out
-    test "$(grep -Ec 'implements .*would remove|tests .*would add|source .*would add' out)" = 3
+    "$bin" edit from-task --title "Changed" --unlink from-rule --link to-fact --source to-note --dry-run >out 2>&1
+    grep -Eq '^Would update [a-z0-9]+ \[task\] Changed$' out
+    test "$(grep -Ec '^  (Would remove  implements|Would add     tests|Would add     source) [a-z0-9]+ [A-Z]' out)" = 3
     LOREBIN_READ_ONLY=1 "$bin" edit from-task --title "Changed" --dry-run --json | jq -e '.changed and .dry_run and .links==[]' >/dev/null
     test "$before" = "$("$bin" show from-task --json | jq -r .result.record.revision)"
     count=$("$bin" timeline from-task --json | jq '.result.actions | length')
@@ -244,7 +245,7 @@ mkdir "$tmp/grammar"
     code=0
     LOREBIN_ALLOW_WRITES=add "$bin" edit from-task --source to-note >out 2>err || code=$?
     test "$code" = 4
-    LOREBIN_ALLOW_WRITES=add "$bin" edit from-task --source to-note --dry-run | grep -Fq '(would add)'
+    LOREBIN_ALLOW_WRITES=add "$bin" edit from-task --source to-note --dry-run | grep -Eq '^  Would add     source [a-z0-9]+ '
     code=0
     LOREBIN_ALLOW_WRITES=edit "$bin" edit from-task --source to-note >out 2>err || code=$?
     test "$code" = 2
@@ -258,7 +259,9 @@ mkdir "$tmp/grammar"
     "$bin" add 'Two rows fit' --type fact --slug two >/dev/null
     says 'Task "Speed up imports" produces note "Slow import"' add 'Speed up imports' --slug speed --link slow
     test "$(cat out)" = "$("$bin" show speed --json | jq -r .result.record.id)"
-    says 'Task "Speed up imports" produces note "Slow import" (would remove)' edit speed --unlink slow --dry-run
+    "$bin" edit speed --unlink slow --dry-run >out 2>err
+    test ! -s err
+    grep -Eq '^  Would remove  produces [a-z0-9]+ Slow import$' out
     says 'Task "Speed up imports" produces note "Slow import" (removed)' edit speed --unlink slow
     says 'Note "Slow import" prompts task "Speed up imports"' edit slow --link speed
     says 'Note "Slow import" prompts task "Speed up imports" (already linked)' edit slow --link speed
@@ -335,10 +338,13 @@ reject edit peak --contradicts peak
     .result | .counts.fix == 0 and (.findings | map(.kind) | sort) == ["missing_evidence","missing_rationale","untested_fact"]' >/dev/null
 
 rev=$(jq -r .result.record.revision before)
-test "$("$bin" edit peak --link trace --revision "$rev")" = "$note prompts $task"
+test "$("$bin" edit peak --link trace --revision "$rev" 2>err)" = "$note"
+grep -Eq '^Note "[^"]+" prompts task "[^"]+"$' err
+test "$("$bin" edit peak --add-tag trace)" = "$note"
+test "$("$bin" edit peak --remove-tag trace)" = "$note"
 "$bin" show peak --full --json >linked
 "$bin" edit "$note" --link "$task" --json | jq -e '.changed==false and .links[0].changed==false' >/dev/null
-"$bin" edit peak --unlink trace --dry-run | grep -Fq "$note prompts $task (would remove)"
+"$bin" edit peak --unlink trace --dry-run | grep -Fq "  Would remove  prompts $task "
 code=0
 "$bin" edit peak --unlink trace --revision "$rev" >out 2>err || code=$?
 test "$code" = 5
@@ -366,7 +372,7 @@ jq -e --arg f "$fact" --arg r "$rule" --arg t "$task" --arg w "$work" '
 "$bin" show retained --relation assumes --json | jq -e --arg r "$rule" '.result.matches | map(.record.id)==[$r]' >/dev/null
 "$bin" show retained --trace --relation assumes --json | jq -e '.result.matches | length==2' >/dev/null
 "$bin" show batches --trace --json | jq -e --arg n "$note" '.result.matches | any(.record.id==$n and .depth==2 and .via.relation=="supports")' >/dev/null
-"$bin" show trace --trace | grep -Eq "$note +\[note\] +1 step +← prompts$"
+"$bin" show trace --trace | grep -A2 -E "$note \[note\] " | grep -Eq ' Link +← prompts$'
 "$bin" list --ready --json | jq -e --arg id "$task" '.result | any(.id==$id)' >/dev/null
 reject edit split --add-dependency trace
 reject edit split --add-requires trace
@@ -384,7 +390,7 @@ grep -q 'cycle' err
 "$bin" edit ship --requires split >/dev/null
 "$bin" show ship --relation requires --json | jq -e --arg w "$work" '.result.matches | map(.record.id)==[$w]' >/dev/null
 "$bin" edit ship --link trace --dry-run --json | jq -e '.links[0].relation=="requires"' >/dev/null
-"$bin" show ship --trace --depth 1 | grep -Eq "$work +\[open task\] +1 step +→ requires$"
+"$bin" show ship --trace --depth 1 | grep -A2 -E "$work \[open task\] " | grep -Eq ' Link +→ requires$'
 
 claim=$("$bin" claim trace)
 "$bin" finish "$claim" >/dev/null
@@ -438,7 +444,7 @@ latest=$("$bin" show repeat --json | jq -r .result.record.revision)
 "$bin" edit "$citation" --based-on "repeat@$latest" >/dev/null
 reject edit "$citation" --unlink repeat
 "$bin" edit "$citation" --unlink "repeat@$latest" --relation based-on >/dev/null
-"$bin" edit "$citation" --unlink "repeat@$rev" --dry-run | grep -Fq "$second@$rev"
+"$bin" edit "$citation" --unlink "repeat@$rev" --dry-run | grep -Fq "  Would remove  based-on $second@$rev "
 "$bin" show "$citation" --trace --relation based-on --json >pinned
 "$bin" show "$citation" --follow reasons --json | cmp - pinned
 "$bin" show "$citation" --full | grep -Fq "$second@$rev"
@@ -523,26 +529,24 @@ mkdir "$tmp/tree"
     "$bin" edit "$trial" --link "$split" >/dev/null
     "$bin" edit "$split" --link "$result" >/dev/null
     cat >expected <<TREE
-$root          [rule]     Starting memory
+$root [rule]
 │
-├── $budget      [fact]     1 step
-│   └── $split  [task]     2 steps
+├── $budget [fact]
+│   └── $split [task]
 │
-└── $trial      [note]     1 step
+└── $trial [note]
 TREE
     "$bin" show "$root" --trace --brief | cmp - expected
     "$bin" show "$root" --trace >details
-    grep -Eq "^├── $budget +\[fact\] +1 step +→ assumes$" details
-    grep -Fxq '│   Memory budget' details
-    grep -Eq "^│   └── $split +\[open task\] +2 steps +→ guides$" details
-    grep -Fxq '│       Split the input' details
+    grep -A1 -Fx "├── $budget [fact] Memory budget" details | grep -Fxq '│     Link          → assumes'
+    grep -A1 -Fx "│   └── $split [open task] Split the input" details | grep -Fxq '│         Link          → guides'
     test "$(grep -Fc "$split" details)" = 1
-    "$bin" show "$root" -b --trace --depth 3 | grep -Eq "^│       └── $result  \[note\]     3 steps$"
-    "$bin" show "$root" -b --trace --depth 0 | grep -Fxq "$root  [rule]     Starting memory"
+    "$bin" show "$root" -b --trace --depth 3 | grep -Fxq "│       └── $result [note]"
+    "$bin" show "$root" -b --trace --depth 0 | grep -Fxq "$root [rule]"
     "$bin" show "$root" --trace --brief --limit 2 >limited
-    grep -Fxq "└── $budget  [fact]     1 step" limited
-    grep -Fxq '2 records omitted.' limited
-    "$bin" show "$split" --trace --brief --relation guides | grep -Fxq "└── $budget  [fact]     1 step"
+    grep -Fxq "└── $budget [fact]" limited
+    grep -Fxq '2 more records.' limited
+    "$bin" show "$split" --trace --brief --relation guides | grep -Fxq "└── $budget [fact]"
     mv .lorebin/cache "$tmp/tree-index"
     : >.lorebin/cache
     "$bin" show "$root" --trace --brief | cmp - expected
@@ -666,7 +670,7 @@ jq -e --arg r "$rule" --arg f "$fact" --arg n "$note" --arg t "$task" '
     .result | (.matches | map(.record.id)) == [$r] and (.linked | map(.record.id) | sort) == ([$f,$n,$t] | sort) and
     any(.linked[]; .record.id==$f and .via=={source:$r,relation:"assumes",target:$f})' recalled >/dev/null
 "$bin" recall "$question" --limit 1 >output
-grep -Fxq "  Via:              $rule assumes $fact" output
+grep -Fxq "  Via           $rule assumes $fact" output
 "$bin" recall "$question" --type rule --json | jq -e '.result | has("linked") | not' >/dev/null
 
 log=$("$bin" add 'Printer log' --type note)

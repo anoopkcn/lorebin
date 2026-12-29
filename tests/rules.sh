@@ -54,7 +54,7 @@ jq -e --arg next "$next" --arg right "$right" '
 "$bin" show "$right" --brief --json | jq -e --arg next "$next" '.result.record.conflicts_with == $next' >/dev/null
 "$bin" recall --broad backupRetention --limit 1 --json | jq -e --arg next "$next" '.result.matches[0].record.conflicts_with == $next' >/dev/null
 printf 'backupRetention();\n' >policy.zig
-"$bin" recall --line policy.zig:1 --limit 1 | grep -Eq "Conflicts with: +$next"
+"$bin" recall --line policy.zig:1 --limit 1 | grep -Eq "Conflicts with +$next"
 "$bin" recall --line policy.zig:1 --json | jq -e --arg next "$next" '.result.matches[0].record.conflicts_with == $next' >/dev/null
 merged=$("$bin" add "Keep backups for 21 days" --type rule --supersedes "$next" --supersedes "$right")
 "$bin" doctor

@@ -127,7 +127,7 @@ pub const connected = struct {
                     else => return err,
                 };
                 if (request.budget != .recall and err == error.ProjectUnavailable)
-                    diagnostic(.yellow, "Skipping unavailable project {s}.", .{id});
+                    diagnostic(.plain, "Skipping unavailable project {s}.", .{id});
                 try skipped.append(arena, .{ .project = id, .reason = reason });
                 failed = err;
                 continue;
@@ -145,7 +145,7 @@ pub const connected = struct {
             query.multi_project = request.budget != .recall and selected.count() > 1;
             const ranked = read(project, query, &empty) catch |err| {
                 if (here or err == error.OutOfMemory) return err;
-                if (request.budget != .recall) diagnostic(.yellow, "Skipping {s} ({s}): {t}", .{ id, project.path, err });
+                if (request.budget != .recall) diagnostic(.plain, "Skipping {s} ({s}): {t}", .{ id, project.path, err });
                 try skipped.append(arena, .{ .project = id, .reason = .index_error });
                 failed = err;
                 continue;

@@ -21,10 +21,8 @@ trap 'rm -rf "$tmp"' EXIT
     grep -Fxq -- '- STATUS: CLOSED' "$file"
 
     "$bin" recall --broad smokeprobe >matches
-    grep -Fq "$id  closed task" matches
-    grep -Fxq "Check record writes" matches
-    grep -Fq 'Found the smokeprobe marker.' matches
-    grep -Fxq '1 result shown' matches
+    grep -Fxq "$id [closed task] Check record writes" matches
+    grep -Fxq '  Passage       Found the smokeprobe marker.' matches
 
     echo 'First writer.' | "$bin" edit "$id" --append Findings --stdin &
     first=$!
@@ -56,7 +54,7 @@ trap 'rm -rf "$tmp"' EXIT
     task=$("$bin" add "Exercise scoped rules" --file src/sample.zig)
     "$bin" add "Use batches of 16" --type rule --subject sender.batch --data '{"limit":16}' --slug batch-default
     "$bin" add "Priority lane" --type rule --subject sender.batch --context lane=priority --data '{"limit":4}' --extends batch-default
-    "$bin" resolve sender.batch --context lane=priority | grep -q '^sender.batch  \[resolved\]        {"limit":4}$'
+    "$bin" resolve sender.batch --context lane=priority | grep -q '^sender.batch \[resolved\] {"limit":4}$'
     "$bin" show batch-default --trace | grep -q 'Priority lane'
 
     printf '%s\n' 'flushCache();' >src/cache.zig

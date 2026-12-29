@@ -49,6 +49,8 @@ pub fn printGroups(overview: Overview.Result, out: Output, p: Project, registry:
     for (groups) |group| {
         for (group.rows) |row| list.measure(rowKey(row, out.tty).text);
     }
+    var hiding: usize = 0;
+    for (groups) |group| hiding += @intFromBool(group.total != group.rows.len);
     var separate = false;
     for (groups) |group| {
         if (group.rows.len == 0 and group.counts == null) continue;
@@ -56,13 +58,19 @@ pub fn printGroups(overview: Overview.Result, out: Output, p: Project, registry:
         separate = true;
         if (group.counts) |counts| {
             try list.typeCounts(group.heading, counts, group.kinds);
-        } else try terminal.line(out.term, .bold, "{s}", .{group.heading});
-        list.started = false;
+        } else try w.print("{s}\n", .{group.heading});
         for (group.rows) |row| try list.typedRow(rowKey(row, out.tty), row.type, row.title, row.slug);
         const hidden = group.total - group.rows.len;
-        if (hidden != 0) try terminal.line(out.term, .dim, "{d} more", .{hidden});
+        if (hidden == 0) continue;
+        hiding -= 1;
+        try printMore(out, hidden, hiding == 0);
     }
     if (!separate) try w.writeAll("No matching tasks, suggestions or records.\n");
+}
+
+fn printMore(out: Output, hidden: usize, last: bool) !void {
+    try out.term.writer.writeByte('\n');
+    try terminal.line(out.term, .dim, "{d} more.{s}", .{ hidden, if (last) " Use --limit to show more." else "" });
 }
 
 pub fn printRows(overview: Overview.Result, out: Output) !void {
@@ -145,7 +153,7 @@ pub fn runList(init: std.process.Init, args: *Args, project: Project, out: Outpu
             if (statuses.count() < 2) {
                 var each = statuses.iterator();
                 if (each.next()) |status| request.status = @tagName(status);
-                return displaySuggestions(out, .list, try client.queryForOutput(out, .{ .suggestions = request }));
+                return displaySuggestions(out, try client.queryForOutput(out, .{ .suggestions = request }));
             }
             request.all = true;
             request.limit = null;
@@ -157,7 +165,7 @@ pub fn runList(init: std.process.Init, args: *Args, project: Project, out: Outpu
                 try rows.append(arena, row);
                 if (limit == rows.items.len) break;
             }
-            return displaySuggestions(out, .list, .{ .suggestions = rows.items });
+            return displaySuggestions(out, .{ .suggestions = rows.items });
         }
         const r = try checkout.registry(init, project, false);
         defer r.close();
@@ -200,11 +208,12 @@ pub fn runList(init: std.process.Init, args: *Args, project: Project, out: Outpu
         .counts_by_kind = if (show_counts) &counts else null,
     });
     if (out.json) return out.result(records);
-    if (show_counts) {
-        try out.list().typeCounts(null, counts, std.enums.values(Record.Kind));
-        if (records.len > 0) try out.term.writer.writeByte('\n');
-    }
+    if (show_counts) try out.list().typeCounts("Records", counts, std.enums.values(Record.Kind));
     try printRecordRows(init, project, out, records);
+    if (!show_counts) return;
+    var total: usize = 0;
+    for (counts.values) |count| total += count;
+    if (total > records.len) try printMore(out, total - records.len, true);
 }
 
 const InboxItem = union(enum) {
@@ -276,22 +285,19 @@ fn printSimilarMatch(m: similarity.Match, arena: mem.Allocator, list: *List) !vo
     const multiple = m.revisions.items.len > 1;
     if (h.suggestion) |s| {
         try list.suggestion(s.*, .inbox, .brief, try Suggestion.formatSender(arena, s.state.sender, s.sender_name));
-    } else if (multiple) {
-        try list.header(h.id, try arena.print("{d} revisions", .{m.revisions.items.len}), .yellow, h.title, null);
-    } else {
-        try list.recordTitle(h.id, h.type, h.status, h.title, null);
-    }
+    } else try list.header(h.id, if (multiple) @tagName(h.type) else List.recordLabel(h.type, h.status), h.title, null);
     try list.idField("Project", m.project.id);
     if (h.suggestion != null) return list.field("Matched", try mem.join(arena, ", ", h.reasons));
     for (m.revisions.items, 0..) |rev, i| {
         const item = rev.hit;
         if (multiple) {
             const hash = item.revision.?;
-            try list.idField("Revision", try arena.print("{s} ({t})", .{ hash[0..@min(12, hash.len)], item.type }));
-            if (i != 0) try list.titleField(item.title);
+            try list.idField("Revision", hash[0..@min(12, hash.len)]);
+            if (item.type != h.type) try list.field("Type", @tagName(item.type));
+            if (i != 0 and !mem.eql(u8, item.title, h.title)) try list.field("Title", item.title);
         }
         if (item.status) |status| {
-            if (multiple or item.type != .task) try list.statusField(status);
+            if (multiple or item.type != .task) try list.field("Status", status);
         }
         if (item.reasons.len != 0) {
             try list.field("Matched", try mem.join(arena, ", ", item.reasons));
@@ -319,16 +325,28 @@ pub fn printSimilar(init: std.process.Init, current: ?Project, registry: ?Regist
     for (result.matches) |match| try printSimilarMatch(match, init.arena.allocator(), &list);
 }
 
-pub fn displaySuggestions(out: Output, action: enum { list, process }, reply: lorebin.Reply) !void {
+pub fn displaySuggestions(out: Output, reply: lorebin.Reply) !void {
     if (out.json) return out.result(reply.suggestions);
     if (reply.overview) |view| return printRows(view, out);
     var list = out.list();
     for (reply.suggestions) |row| {
+        if (out.quiet) try out.printId(row.id) else try list.typedRow(.{ .text = row.id }, row.kind, row.title, null);
+    }
+}
+
+pub fn displayAccepted(out: Output, reply: lorebin.Reply, dry_run: bool) !void {
+    if (out.json) return out.result(reply.suggestions);
+    const list = out.list();
+    for (reply.suggestions) |row| {
         if (out.quiet) {
             try out.printId(row.id);
-        } else if (action == .list) {
-            try list.typedRow(list.displayKey(row.id), row.kind, row.title, null);
-        } else try out.term.writer.print("{s}  {s}  {s}  {s}\n", .{ row.id, row.status, row.actor, row.title });
+        } else if (dry_run) {
+            try out.announce("Would accept", .yellow, row.id, @tagName(row.kind), row.title);
+        } else if (!out.tty) {
+            try out.printId(row.record orelse row.id);
+            continue;
+        } else try out.announce("Accepted", .green, row.record orelse row.id, @tagName(row.kind), row.title);
+        if (!out.quiet) try list.idField("From", row.actor);
     }
 }
 
@@ -352,15 +370,15 @@ test "the terminal view groups open work and saved knowledge with separate limit
     var request: Overview.Options = .{ .limit = 1, .descending = true };
     try printGroups(try Overview.load(s, null, editor, request), out, p, null, request);
     const text = w.buffered();
-    try testing.expect(mem.startsWith(u8, text, "Inbox  3 tasks · 1 note · 0 facts · 0 rules\ns-"));
-    try testing.expect(mem.indexOf(u8, text, "[note]  Suggested result\n3 more\n\nRecords  0 tasks · 0 notes · 4 facts · 0 rules\n") != null);
-    try testing.expect(mem.endsWith(u8, text, "[fact]  Result\n3 more\n"));
+    try testing.expect(mem.startsWith(u8, text, "Inbox 3 tasks · 1 note · 0 facts · 0 rules\ns-"));
+    try testing.expect(mem.indexOf(u8, text, "[note] Suggested result\n\n3 more.\n\nRecords 0 tasks · 0 notes · 4 facts · 0 rules\n") != null);
+    try testing.expect(mem.endsWith(u8, text, "[fact] Result\n\n3 more. Use --limit to show more.\n"));
     w.end = 0;
     request.tag = "kept";
     request.limit = 3;
     try printGroups(try Overview.load(s, null, editor, request), out, p, null, request);
     try testing.expect(mem.startsWith(u8, w.buffered(), "Records\n"));
-    try testing.expect(mem.endsWith(u8, w.buffered(), "[fact]  Result\n1 more\n"));
+    try testing.expect(mem.endsWith(u8, w.buffered(), "[fact] Result\n\n1 more. Use --limit to show more.\n"));
     w.end = 0;
     request.tag = "missing";
     try printGroups(try Overview.load(s, null, editor, request), out, p, null, request);
@@ -409,14 +427,14 @@ test "shared lists use distinct short IDs even when the limit hides a matching p
     var w = std.Io.Writer.fixed(&buf);
     const out: Output = .{ .term = .{ .writer = &w, .mode = .no_color }, .tty = true, .json = false };
     try printRows(inbox, out);
-    try testing.expectEqualStrings("s-12345  [task]  Check the results\n", w.buffered());
+    try testing.expectEqualStrings("s-12345 [task] Check the results\n", w.buffered());
     const wire = try std.json.Stringify.valueAlloc(p.arena, inbox, .{});
     try testing.expect(mem.find(u8, wire, "\"short_id\":\"s-12345\"") != null and mem.find(u8, wire, "unique_len") == null);
     const ready: lorebin.Query = .{ .list = .{ .ready = true, .compact = true } };
     const tasks = (try editor.query(ready)).overview.?;
     w.end = 0;
     try printRows(tasks, out);
-    try testing.expectEqualStrings(try p.arena.print("{s}  [task]  Run checks · checks\n", .{tasks.items.tasks[0].id[0..4]}), w.buffered());
+    try testing.expectEqualStrings(try p.arena.print("{s} [task] Run checks · checks\n", .{tasks.items.tasks[0].id[0..4]}), w.buffered());
 }
 
 test "overview counts open tasks and visible incoming suggestions by type before the limit" {
@@ -446,7 +464,7 @@ test "overview counts open tasks and visible incoming suggestions by type before
     var w = std.Io.Writer.fixed(&buffer);
     var out: Output = .{ .term = .{ .writer = &w, .mode = .no_color }, .tty = true, .json = false };
     try printGroups(overview, out, p, null, request);
-    try testing.expect(mem.startsWith(u8, w.buffered(), "Inbox  2 tasks · 0 notes · 1 fact · 0 rules\n"));
+    try testing.expect(mem.startsWith(u8, w.buffered(), "Inbox 2 tasks · 0 notes · 1 fact · 0 rules\n"));
     w.end = 0;
     out.tty = false;
     try printOverview(overview, out, request);
@@ -458,7 +476,7 @@ test "overview counts open tasks and visible incoming suggestions by type before
     w.end = 0;
     out.tty = true;
     try printGroups(reader, out, p, null, request);
-    try testing.expect(mem.startsWith(u8, w.buffered(), "Inbox  1 task · 0 notes · 0 facts · 0 rules\n"));
+    try testing.expect(mem.startsWith(u8, w.buffered(), "Inbox 1 task · 0 notes · 0 facts · 0 rules\n"));
     for ([_]Overview.Options{
         .{ .all = true },
         .{ .kind = .fact },

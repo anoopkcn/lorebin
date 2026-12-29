@@ -489,13 +489,13 @@ pub const ShowView = arguments.ShowView;
 
 pub fn showViewHelp(view: ShowView) Page {
     return switch (view) {
-        .brief => page("Show a short record or suggestion summary.", ShowView.brief.usage(), &.{}, "Include warnings and the next step when available.\nWith --trace, show a tree of memory IDs, types and step counts."),
+        .brief => page("Show a short record or suggestion summary.", ShowView.brief.usage(), &.{}, "Include warnings and the next step when available.\nWith --trace, show a tree of memory IDs and types."),
         .full => page("Read a complete record or suggestion.", ShowView.full.usage(), &.{}, "Include the record revision or visible suggestion evidence.\nWith --json, .result.checks lists recorded conditions when present."),
     };
 }
 
 const trace = page("Follow links from one memory.", "show ID --trace", &([_]Option{
-    .{ "--brief", "Show a tree of memory IDs, types and step counts" },
+    .{ "--brief", "Show a tree of memory IDs and types" },
 } ++ trace_options),
     \\One step crosses one link. The starting memory is at depth 0.
     \\Direct neighbors are 1 step away. Memories reached through one
@@ -843,6 +843,7 @@ pub fn command(cmd: Command) Page {
         .context => page("Resume work, check dependencies or search this checkout.", "context [ID|QUESTION]", &.{
             .{ "--file PATH ...", "Include memories for the given project files" },
             .{ "--context KEY=VALUE ...", "Supply conditions or versions" },
+            .{ "--all", "List every record and reason instead of counts" },
         },
             \\With no arguments, resume the only open task or list the choices.
             \\An ID or slug shows the checkpoint, reasons, effects and issues.
@@ -1068,7 +1069,7 @@ pub fn command(cmd: Command) Page {
             \\evidence and prerequisites or --follow effects for dependents.
             \\The starting memory is at depth 0. Use --depth 1 for direct neighbors.
             \\Each memory appears once. Read → as parent to child and ← as child
-            \\to parent. Use --brief for just IDs, types and step counts.
+            \\to parent. Use --brief for just IDs and types.
             \\Use --relation VERB alone for direct links or with --trace to filter
             \\every step. See 'show --trace --help' and 'edit --link --help'.
             \\

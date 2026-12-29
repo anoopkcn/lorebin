@@ -80,46 +80,41 @@ const Report = struct {
     conflict: bool,
     steps: []const Step,
 
-    fn changeLabel(report: Report, comptime action: Str, completed: Str) struct { Str, Io.Terminal.Color } {
-        if (report.conflict) return .{ "skipped", .dim };
-        if (report.dry_run) return .{ "would " ++ action, .yellow };
-        return .{ completed, .green };
+    fn change(report: Report, step: Step) struct { Str, terminal.Style } {
+        if (step.change == .conflict) return .{ if (step.hook) "Unsupported file" else "Unsafe path", .red };
+        if (report.conflict) return .{ "Skipped", .dim };
+        const style: terminal.Style = if (report.dry_run) .yellow else .green;
+        return .{ switch (step.change) {
+            .install => if (report.dry_run) "Would install" else "Installed",
+            .upgrade => if (report.dry_run) "Would upgrade" else "Upgraded",
+            .remove => if (report.dry_run) "Would remove" else "Removed",
+            .none, .conflict => unreachable,
+        }, style };
     }
 
     pub fn print(report: Report, arena: mem.Allocator, list: *List) !void {
-        if (report.conflict) {
-            try terminal.line(list.term, .red, "No changes made.", .{});
-        } else if (report.dry_run) {
-            try terminal.line(list.term, .yellow, "Dry run.", .{});
-        }
-        list.key_width = 0;
-        const names = try arena.alloc(Str, report.steps.len);
-        for (report.steps, names) |step, *name| {
-            var agents: [std.enums.values(Agent).len]Str = undefined;
-            for (step.agents, 0..) |agent, i| agents[i] = @tagName(agent);
-            name.* = try mem.concat(arena, u8, &.{ try mem.join(arena, ",", agents[0..step.agents.len]), if (step.hook) " hook" else "" });
-            list.measure(name.*);
-        }
+        if (report.conflict) try terminal.line(list.term, .red, "No changes made.", .{});
         var blocked = false;
         var review = false;
-        for (report.steps, names) |step, name| {
+        for (report.steps) |step| {
+            var agents: [std.enums.values(Agent).len]Str = undefined;
+            for (step.agents, 0..) |agent, i| agents[i] = @tagName(agent);
+            const name = try mem.join(arena, ",", agents[0..step.agents.len]);
+            const kind: Str = if (step.hook) "hook" else "skill";
             if (step.hook and step.change == .conflict) blocked = true;
             if (step.hook and (step.change == .install or step.change == .upgrade) and step.agents[0] == .codex) review = true;
-            const label: Str, const color: Io.Terminal.Color = switch (step.change) {
-                .none => .{ @tagName(step.state), switch (step.state) {
-                    .current => .green,
-                    .missing, .outdated => .yellow,
-                    .unsafe => .red,
-                } },
-                .conflict => .{ if (step.hook) "unsupported file" else "unsafe path", .red },
-                .install => report.changeLabel("install", "installed"),
-                .upgrade => report.changeLabel("upgrade", "upgraded"),
-                .remove => report.changeLabel("remove", "removed"),
-            };
-            try list.item(name, label, color, step.path);
+            list.key_width = 0;
+            if (step.change == .none) {
+                try list.row(.{ .text = name }, try arena.print("{t} {s}", .{ step.state, kind }), step.path, null);
+                continue;
+            }
+            const verb, const style = report.change(step);
+            try terminal.write(list.term, style, verb);
+            try list.term.writer.writeByte(' ');
+            try list.rowAfter(verb.len + 1, .{ .text = name }, kind, step.path, null);
         }
-        if (blocked) try terminal.line(list.term, .yellow, "Lorebin only adds a hook to a regular file that holds a JSON object. Pass --no-hook to leave it alone.", .{});
-        if (review and !report.conflict and !report.dry_run) try terminal.line(list.term, .yellow, "Codex skips a new or changed hook until you approve it. Start Codex and review it with /hooks.", .{});
+        if (blocked) try list.hint("Lorebin only adds a hook to a regular file that holds a JSON object. Pass --no-hook to leave it alone.");
+        if (review and !report.conflict and !report.dry_run) try list.hint("Codex skips a new or changed hook until you approve it. Start Codex and review it with /hooks.");
     }
 };
 

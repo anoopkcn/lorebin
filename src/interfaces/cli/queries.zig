@@ -19,7 +19,6 @@ const model = Record.model;
 const memory = lorebin.search.recall;
 const connected = memory.connected;
 const Locations = lorebin.search.ContextQuery.Locations;
-const Color = std.Io.Terminal.Color;
 const Str = []const u8;
 const arguments = @import("arguments.zig");
 const checkout = arguments.checkout;
@@ -33,13 +32,11 @@ const Search = struct {
     const View = arguments.SearchView;
 
     arena: mem.Allocator,
-    term: std.Io.Terminal,
-    columns: usize,
-    now: u64,
+    list: List,
 
     fn render(init: std.process.Init, current: ?Project, registry: ?Registry, matches: retrieval.Result, view: View, limit: ?usize, out: Output) !void {
         const arena = init.arena.allocator();
-        if (view == .titles) return titles(arena, matches, null, false, &.{}, out);
+        if (view == .titles) return titles(arena, matches, current, registry, null, false, &.{}, out);
         var result = matches;
         const cap = if (view == .full or out.json) limit else limit orelse default_limit;
         if (cap) |n| if (n < result.matches.len) {
@@ -56,105 +53,102 @@ const Search = struct {
             return out.result(result);
         }
         if (view == .full) return full(arena, result, current, registry, out);
-        return print(init, result, current, registry, out);
+        return print(arena, result, current, registry, out);
     }
 
-    fn titles(arena: mem.Allocator, result: retrieval.Result, coverage: ?connected.Coverage, weak: bool, unmatched: []const Str, out: Output) !void {
-        const Entry = struct { id: Str, title: Str, project: ?Str };
-        if (!out.json) if (result.correction) |fix| terminal.diagnostic(.yellow, "Spelling: {s} -> {s}", .{ fix.from, fix.to });
-        if (!out.json) if (coverage) |c| {
-            for (c.skipped) |skip| terminal.diagnostic(.yellow, "Skipped {s} ({t}).", .{ skip.project, skip.reason });
-            for (c.corrections) |fix| terminal.diagnostic(.yellow, "Spelling in {s}: {s} -> {s}", .{ fix.project, fix.spelling.from, fix.spelling.to });
-        };
-        if (unmatched.len != 0 and !out.json) terminal.diagnostic(.dim, "Unmatched words: {s}", .{try List.unmatchedWords(arena, unmatched)});
-        if (weak and !out.json) terminal.diagnostic(.yellow, List.weak_notice, .{});
-        var matches: std.ArrayList(Entry) = .empty;
-        for (result.matches) |match| {
-            const project = if (match.project != null and !match.project.?.local) match.project.?.id else null;
-            if (out.json) {
-                try matches.append(arena, .{ .id = match.record.id, .title = match.record.title, .project = project });
-            } else {
-                try out.titleMatch(project, match.record.id, match.record.title);
-            }
-        }
+    fn titles(arena: mem.Allocator, result: retrieval.Result, current: ?Project, registry: ?Registry, coverage: ?connected.Coverage, weak: bool, unmatched: []const Str, out: Output) !void {
         if (out.json) {
-            if (coverage) |c| return out.result(.{ .matches = matches.items, .weak = weak, .correction = result.correction, .coverage = c });
-            if (unmatched.len != 0) return out.result(.{ .matches = matches.items, .weak = weak, .correction = result.correction, .unmatched = unmatched });
-            try out.result(.{ .matches = matches.items, .weak = weak, .correction = result.correction });
+            const Entry = struct { id: Str, title: Str, project: ?Str };
+            const matches = try arena.alloc(Entry, result.matches.len);
+            for (matches, result.matches) |*entry, match| {
+                const project = if (match.project != null and !match.project.?.local) match.project.?.id else null;
+                entry.* = .{ .id = match.record.id, .title = match.record.title, .project = project };
+            }
+            if (coverage) |c| return out.result(.{ .matches = matches, .weak = weak, .correction = result.correction, .coverage = c });
+            if (unmatched.len != 0) return out.result(.{ .matches = matches, .weak = weak, .correction = result.correction, .unmatched = unmatched });
+            return out.result(.{ .matches = matches, .weak = weak, .correction = result.correction });
+        }
+        if (result.correction) |fix| terminal.diagnostic(.dim, "Spelling: {s} -> {s}", .{ fix.from, fix.to });
+        if (coverage) |c| {
+            for (c.skipped) |skip| terminal.diagnostic(.dim, "Skipped {s} ({t}).", .{ skip.project, skip.reason });
+            for (c.corrections) |fix| terminal.diagnostic(.dim, "Spelling in {s}: {s} -> {s}", .{ fix.project, fix.spelling.from, fix.spelling.to });
+        }
+        if (unmatched.len != 0) terminal.diagnostic(.dim, "Unmatched words: {s}", .{try List.unmatchedWords(arena, unmatched)});
+        if (weak) terminal.diagnostic(.dim, List.weak_notice, .{});
+        var list = out.list();
+        abbreviate(&list, out, current, registry, result.matches);
+        for (result.matches) |match| {
+            const record = match.record;
+            const key = if (match.project != null and !match.project.?.local)
+                terminal.Key{ .text = try arena.print("{s}/{s}", .{ match.project.?.id, record.id }) }
+            else
+                list.displayKey(record.id);
+            list.key_width = @max(list.key_width, key.text.len);
+            try list.typedRow(key, record.type, record.title, record.slug);
         }
     }
 
-    fn full(arena: mem.Allocator, result: retrieval.Result, current: ?Project, opened: ?Registry, out: Output) !void {
+    fn abbreviate(list: *List, out: Output, current: ?Project, registry: ?Registry, matches: []const retrieval.Match) void {
+        const project = current orelse return;
+        if (!out.tty) return;
+        var ids: std.ArrayList(Str) = .empty;
+        for (matches) |match| {
+            if (match.project == null or match.project.?.local) ids.append(project.arena, match.record.id) catch return;
+        }
+        if (ids.items.len != 0) list.abbreviateIds(project, registry, ids.items);
+    }
+
+    fn full(arena: mem.Allocator, result: retrieval.Result, current: ?Project, registry: ?Registry, out: Output) !void {
         var list = out.list();
         if (result.correction) |fix| try list.correction(fix);
         list.spaced = true;
-        if (out.tty and result.matches.len > 0 and result.matches[0].project == null) list.abbreviate(current.?, opened, result.matches);
+        abbreviate(&list, out, current, registry, result.matches);
         for (result.matches) |match| {
-            try list.record(match.record);
+            try list.found(arena, match.record);
             if (match.project) |p| {
                 try list.idField("Project", p.id);
                 try list.field("Checkout", p.root);
             }
             try list.field("Matched", try mem.join(arena, ", ", match.reasons));
-            try list.field("Path", match.record.path);
-            try list.passages(match.record, match.passages, false);
+            try list.passages(match.record, match.passages);
         }
         try list.omitted(result.omitted, .passage, false);
     }
 
-    fn print(init: std.process.Init, result: retrieval.Result, current: ?Project, registry: ?Registry, out: Output) !void {
+    fn print(arena: mem.Allocator, result: retrieval.Result, current: ?Project, registry: ?Registry, out: Output) !void {
         const matches = result.matches;
         var list = out.list();
         if (result.correction) |fix| try list.correction(fix);
         if (matches.len == 0) {
             if (result.omitted > 0) {
                 try list.omitted(result.omitted, .passage, false);
-                if (out.tty) try terminal.line(out.term, .dim, "Use --full to show matching passages.", .{});
-                return;
-            }
-            if (out.tty) try terminal.line(out.term, .dim, "No matching records.", .{});
+                if (out.tty) try list.hint("Use --full to show matching passages.");
+            } else if (out.tty) try list.hint("No matching records.");
             return;
         }
-        const s: Search = .{
-            .arena = init.arena.allocator(),
-            .term = out.term,
-            .columns = if (out.columns == 0) 80 else out.columns,
-            .now = @intCast(std.Io.Timestamp.now(init.io, .real).toMilliseconds()),
-        };
-        if (out.tty and current != null) {
-            for (matches) |match| {
-                if (match.project != null and !match.project.?.local) continue;
-                list.abbreviate(current.?, registry, matches);
-                break;
-            }
-        }
+        list.spaced = true;
+        abbreviate(&list, out, current, registry, matches);
         var names: ?Registry.Slugs = null;
-        for (matches, 0..) |match, i| {
-            if (i != 0 or result.correction != null) try s.term.writer.writeByte('\n');
+        for (matches) |match| {
             const record = match.record;
-            var id = list.displayKey(record.id);
-            var project: ?Str = null;
             var qualifier: ?Str = null;
             if (match.project) |p| if (!p.local) {
                 if (names == null) names = try registry.?.slugs();
-                const slug = names.?.forCheckout(p.id, p.root);
-                qualifier = if (out.tty) slug orelse p.id else p.id;
-                if (!out.tty or slug == null) project = slug orelse std.Io.Dir.path.basename(p.root);
-                id = .{ .text = try s.arena.print("{s}/{s}", .{ qualifier.?, record.id }) };
+                qualifier = if (out.tty) names.?.forCheckout(p.id, p.root) orelse p.id else p.id;
             };
-            const label = List.recordLabel(record.type, record.status);
-            const status = if (record.type == .task) null else record.status;
-            const age = try terminal.age(s.arena, s.now, record.updated);
-            try terminal.metadata(s.term, s.columns, .spaced, id, &.{ label, status, age, record.slug, project });
-            try s.title(record.title, match.locations);
-            if (record.conflicts_with) |other| {
-                const ref = if (qualifier) |q| try s.arena.print("{s}/{s}", .{ q, other }) else other;
-                try terminal.wrapped(s.term, s.columns, 0, try s.arena.print("Conflicts with {s}", .{ref}), .yellow);
+            var shown = record;
+            if (qualifier) |name| {
+                shown.id = try arena.print("{s}/{s}", .{ name, record.id });
+                if (record.conflicts_with) |other| shown.conflicts_with = try arena.print("{s}/{s}", .{ name, other });
             }
+            try list.found(arena, shown);
+            if (match.project) |p| if (!p.local) try list.field("Checkout", p.root);
+            const s: Search = .{ .arena = arena, .list = list };
             if (bestPassage(match)) |text| try s.excerpt(text, match.locations);
         }
-        try s.term.writer.writeByte('\n');
-        try terminal.line(s.term, .dim, "{d} result{s} shown", .{ matches.len, if (matches.len == 1) "" else "s" });
+        if (result.omitted == 0) return;
+        try list.term.writer.writeByte('\n');
+        try list.hint(try arena.print("{d} more passage{s}. Use --limit or --full to show more.", .{ result.omitted, if (result.omitted == 1) "" else "s" }));
     }
 
     fn score(locations: Locations, text: Str) usize {
@@ -193,7 +187,7 @@ const Search = struct {
     };
 
     fn highlights(s: Search, text: Str, locations: Locations) ![]const Span {
-        if (s.term.mode == .no_color) return &.{};
+        if (s.list.term.mode == .no_color) return &.{};
         var spans: std.ArrayList(Span) = .empty;
         for (locations.terms.items) |term| {
             for (Locations.within(term.positions, text)) |token| {
@@ -205,17 +199,18 @@ const Search = struct {
         return spans.items;
     }
 
-    fn row(s: Search, text: Str, line: Span, spans: []const Span, color: ?Color) !void {
+    fn row(s: Search, text: Str, line: Span, spans: []const Span) !void {
+        const w = s.list.term.writer;
         var pos = line.start;
         for (spans) |hit| {
             if (pos == line.end or hit.start >= line.end) break;
             if (hit.end <= pos) continue;
-            if (hit.start > pos) try terminal.write(s.term, color, text[pos..hit.start]);
+            if (hit.start > pos) try w.writeAll(text[pos..hit.start]);
             const end = @min(hit.end, line.end);
-            try terminal.write(s.term, .yellow, text[@max(pos, hit.start)..end]);
+            try terminal.write(s.list.term, .match, text[@max(pos, hit.start)..end]);
             pos = end;
         }
-        if (pos < line.end) try terminal.write(s.term, color, text[pos..line.end]);
+        if (pos < line.end) try w.writeAll(text[pos..line.end]);
     }
 
     fn nextLine(text: Str, pos: *usize, width: usize) Span {
@@ -226,24 +221,14 @@ const Search = struct {
         return .{ .start = start, .end = end };
     }
 
-    fn title(s: Search, text: Str, locations: Locations) !void {
-        const spans = try s.highlights(text, locations);
-        const width = terminal.titleWidth(text, s.columns);
-        var pos: usize = 0;
-        while (pos < text.len) {
-            try s.row(text, nextLine(text, &pos, width), spans, terminal.title_color);
-            try s.term.writer.writeByte('\n');
-        }
-    }
-
     fn excerpt(s: Search, text: Str, locations: Locations) !void {
         const flat = try s.arena.dupe(u8, text);
         for (flat) |*ch| {
             if (std.ascii.isWhitespace(ch.*)) ch.* = ' ';
         }
-        const show_ellipsis = s.columns > 12;
-        const margin: usize = if (show_ellipsis) "  ... ".len else "  ".len;
-        const width = @max(1, @min(100, s.columns) -| margin);
+        const columns = if (s.list.columns == 0) 100 else @min(100, s.list.columns);
+        const column = try s.list.startField("Passage");
+        const width = @max(1, columns -| column -| 2 * "... ".len);
         var lines: [3]Span = undefined;
         var count: usize = 0;
         var pos: usize = 0;
@@ -268,62 +253,87 @@ const Search = struct {
             }
         }
         const spans = try s.highlights(text, locations);
-        const w = s.term.writer;
-        try w.writeByte('\n');
+        const w = s.list.term.writer;
         for (best[0..count], 0..) |line, i| {
-            try w.writeAll("  ");
-            if (show_ellipsis and i == 0 and line.start > 0) try w.writeAll("... ");
-            try s.row(flat, line, spans, null);
-            if (show_ellipsis and i + 1 == count and line.end < text.len) try w.writeAll(" ...");
+            if (i != 0) try w.splatByteAll(' ', column) else if (line.start > 0) try w.writeAll("... ");
+            try s.row(flat, line, spans);
+            if (i + 1 == count and line.end < text.len) try w.writeAll(" ...");
             try w.writeByte('\n');
         }
     }
 };
 
-pub fn printRecall(result: memory.Result, arena: mem.Allocator, list: *List) !void {
-    const w = list.term.writer;
+fn recallIds(result: memory.Result, arena: mem.Allocator) ![]const Str {
+    var ids: std.ArrayList(Str) = .empty;
+    for (result.matches) |match| {
+        if (match.project) |p| if (!p.local) continue;
+        try ids.append(arena, match.record.id);
+        try ids.appendSlice(arena, match.superseded_by);
+        for (match.sources.links) |link| try ids.append(arena, link.target);
+    }
+    for (result.linked) |match| {
+        try ids.append(arena, match.record.id);
+        try ids.appendSlice(arena, match.superseded_by);
+    }
+    for (result.leads) |lead| try ids.append(arena, lead.record.id);
+    return ids.items;
+}
+
+pub fn printRecall(result: memory.Result, project: ?Project, registry: ?Registry, out: Output, arena: mem.Allocator) !void {
+    var list = out.list();
+    if (out.tty) if (project) |p| list.abbreviateIds(p, registry, try recallIds(result, arena));
     for (result.attention) |item| try list.notice(arena, item);
     if (result.coverage) |coverage| {
-        for (coverage.skipped) |skip| try list.warningField("Skipped", try arena.print("{s} ({t})", .{ skip.project, skip.reason }), null);
-        for (coverage.corrections) |fix| try list.field("Spelling", try arena.print("{s} in {s} -> {s}", .{ fix.spelling.from, fix.project, fix.spelling.to }));
+        for (coverage.skipped) |skip| try list.hint(try arena.print("Skipped {s} ({t}).", .{ skip.project, skip.reason }));
+        for (coverage.corrections) |fix| try list.hint(try arena.print("Spelling in {s}: {s} -> {s}", .{ fix.project, fix.spelling.from, fix.spelling.to }));
     }
     if (result.correction) |fix| try list.correction(fix);
-    if (result.empty_store) return w.writeAll(if (result.coverage == null) "No recorded engineering memory in this checkout.\n" else "No recorded engineering memory in the searched projects.\n");
-    if (result.matches.len == 0 and result.omitted == 0) return w.writeAll("No relevant engineering memory found.\n");
-    if (result.unmatched.len != 0)
-        try terminal.line(list.term, .dim, "Unmatched words: {s}", .{try List.unmatchedWords(arena, result.unmatched)});
-    if (result.weak) try list.weak();
+    if (result.empty_store) return list.hint(if (result.coverage == null) "No recorded engineering memory in this checkout." else "No recorded engineering memory in the searched projects.");
+    if (result.matches.len == 0 and result.omitted == 0) return list.hint("No relevant engineering memory found.");
+    if (result.unmatched.len != 0) try list.hint(try arena.print("Unmatched words: {s}", .{try List.unmatchedWords(arena, result.unmatched)}));
+    if (result.weak) try list.hint(List.weak_notice);
+    if (result.unmatched.len != 0 or result.weak) try list.term.writer.writeByte('\n');
     list.spaced = true;
-    list.shared_paths = result.coverage == null and result.matches.len > 1;
-    var all_unverified = true;
-    for (result.matches) |match| {
-        if (match.record.conflicts_with != null or match.superseded_by.len != 0) list.shared_paths = false;
-        if (match.check.status != .unverified) all_unverified = false;
-    }
-    const shared_verification = list.shared_paths and all_unverified and result.leads.len == 0;
+    var checked = false;
+    for (result.matches) |match| checked = checked or match.check.status != .unverified;
     for (result.matches) |match| {
         const record = match.record;
-        try list.details(arena, record, match);
+        try list.found(arena, record);
+        try list.contentDetails(arena, record, match, true);
         if (match.project) |p| {
             try list.idField(if (p.local) "Local" else "Outside lead", try arena.print("{s}/{s}", .{ p.id, record.id }));
             if (!p.local) try list.field("Checkout", p.root);
         }
         try list.replacements(match.superseded_by);
-        try list.passages(record, match.passages, match.omitted_context);
-        if (!shared_verification) try list.assessment(arena, match.check);
+        try list.passages(record, match.passages);
+        if (checked) try list.assessment(arena, match.check);
         try list.links(arena, match.sources.links);
-        if (!list.shared_paths) try list.field("Path", try arena.print("{s}:{d}", .{ record.path, match.passages[0].line }));
+        if (match.omitted_context) {
+            const outside = match.project != null and !match.project.?.local;
+            try list.moreContext(arena, if (outside) try arena.print("{s}/{s}", .{ match.project.?.id, record.id }) else record.id);
+        }
     }
     for (result.linked) |match| {
-        try list.record(match.record);
+        try list.found(arena, match.record);
         try list.field("Via", try match.via.describe(arena));
         try list.replacements(match.superseded_by);
         if (match.summary) |text| try list.field("Summary", text);
     }
     try list.textLeads(arena, result.leads, false);
-    if (list.shared_paths) try list.pathTemplate();
-    if (shared_verification) try list.field("Verification", "All results unverified");
-    try list.omitted(result.omitted, .record, true);
+    const n = result.matches.len;
+    const unchecked = if (checked)
+        ""
+    else if (n == 0 or result.linked.len + result.leads.len == 0)
+        List.uncheckedNote(n)
+    else if (n == 1)
+        "The first result has no recorded check."
+    else
+        try arena.print("The first {d} results have no recorded check.", .{n});
+    if (result.omitted == 0 and unchecked.len == 0) return;
+    if (list.started) try list.term.writer.writeByte('\n');
+    if (result.omitted == 0) return list.hint(unchecked);
+    const more = try arena.print("{d} more. {s}", .{ result.omitted, List.more_advice });
+    try list.hint(if (unchecked.len == 0) more else try arena.print("{s} {s}", .{ more, unchecked }));
 }
 
 fn lookupOptions(comparison: evidence.Options, limit: ?usize, bytes: ?usize) memory.Options {
@@ -359,7 +369,11 @@ fn runExactRecall(init: std.process.Init, args: *Args, project: Project, out: Ou
         const result = try lorebin.search.measurements.read(project, q);
         if (out.json) return out.result(result);
         if (result.value) |value| try out.term.writer.print("{d}{s}{s}\n", .{ value, if (result.unit == null) "" else " ", result.unit orelse "" }) else try out.term.writer.print("{t}\n", .{result.status});
-        for (result.sources) |item| try out.term.writer.print("{s}  {s}  {d} {s}\n", .{ item.id, item.event, item.value, item.unit orelse "" });
+        for (result.sources) |item| {
+            const unit = if (item.unit) |name| try project.arena.print(" {s}", .{name}) else "";
+            try terminal.write(out.term, .id, item.id);
+            try out.term.writer.print(" {s} {d}{s}\n", .{ item.event, item.value, unit });
+        }
         return;
     }
     if (try args.once("--line")) |location| {
@@ -372,7 +386,7 @@ fn runExactRecall(init: std.process.Init, args: *Args, project: Project, out: Ou
     const candidate = subject orelse try args.one();
     if (subject != null) try args.done();
     const catalog = try graph.select(project, candidate, true);
-    return browse.printGraph(out, project.arena, try graph.recall(catalog, candidate, try arguments.versionContext(context), limit orelse 10));
+    return browse.printGraph(out, project, null, try graph.recall(catalog, candidate, try arguments.versionContext(context), limit orelse 10));
 }
 
 pub fn runRecall(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
@@ -422,7 +436,7 @@ pub fn runRecall(init: std.process.Init, args: *Args, root: ?Str, out: Output) !
             if (catalog.records.count() != 0) {
                 if (expand) return invalid("Use --expand with a text search.", .{});
                 if (view == .brief or bytes != null) return invalid("Use --brief and --max-bytes with text or file lookups.", .{});
-                return browse.printGraph(out, arena, try graph.recall(catalog, text, local_context.?, limit orelse 10));
+                return browse.printGraph(out, current.?, null, try graph.recall(catalog, text, local_context.?, limit orelse 10));
             }
         }
     }
@@ -460,15 +474,14 @@ pub fn runRecall(init: std.process.Init, args: *Args, root: ?Str, out: Output) !
         const titles = try retrieval.assemble(arena, results.ranked, .{ .titles = options.limit });
         var coverage = results.coverage;
         if (coverage) |*c| c.record_limit_reached = titles.matches.len < results.ranked.order.len + c.deferred;
-        return Search.titles(arena, titles, coverage, results.ranked.weak(options.limit), results.ranked.unmatched, out);
+        return Search.titles(arena, titles, current, registry, coverage, results.ranked.weak(options.limit), results.ranked.unmatched, out);
     }
     const result = if (projects == null and local_context != null)
         try localResult(init, local_context.?, results, query.file, options, view == .brief)
     else
         try memory.recall(init, current, results, options, view == .brief);
     if (out.json) return out.result(result);
-    var list = out.list();
-    return printRecall(result, arena, &list);
+    return printRecall(result, current, registry, out, arena);
 }
 
 fn recallBudget(options: memory.Options, outside: bool, expand: bool) retrieval.Budget {
@@ -498,9 +511,9 @@ fn recallLine(init: std.process.Init, project: Project, out: Output, path: Str, 
     var result = try review.recallLine(project, init.environ_map, line, options);
     result.empty_store = result.matches.len == 0 and result.omitted == 0 and try memory.isEmpty(project);
     if (out.json) return out.result(result);
-    try terminal.line(out.term, .bold, "{s}:{d}", .{ result.path, result.line });
+    try out.term.writer.print("{s}:{d}\n", .{ result.path, result.line });
     try writeTrace(out, result.history);
-    if (result.empty_store) return out.term.writer.writeAll("No recorded engineering memory in this checkout.\n");
+    if (result.empty_store) return out.list().hint("No recorded engineering memory in this checkout.");
     try writeEvidenceMatches(project, out, result);
 }
 
@@ -521,11 +534,18 @@ pub fn runReview(init: std.process.Init, args: *Args, project: Project, out: Out
     if (out.json) return out.result(result);
     const w = out.term.writer;
     switch (result.mode) {
-        .diff => try terminal.line(out.term, .bold, "Memories for unstaged changes (inspect the patch with 'git diff')", .{}),
-        .staged => try terminal.line(out.term, .bold, "Memories for staged changes (inspect the patch with 'git diff --staged')", .{}),
+        .diff => {
+            try w.writeAll("Memories for unstaged changes\n");
+            try out.list().hint("Inspect the patch with 'git diff'.");
+        },
+        .staged => {
+            try w.writeAll("Memories for staged changes\n");
+            try out.list().hint("Inspect the patch with 'git diff --staged'.");
+        },
         .commit => {
             const commit = result.commit.?;
-            try terminal.line(out.term, .bold, "Commit {s}", .{commit.hash});
+            try w.writeAll("Commit ");
+            try terminal.line(out.term, .id, "{s}", .{commit.hash});
             try w.print("{s}\n", .{commit.subject});
             if (commit.body.len > 0) try w.print("\n{s}\n", .{commit.body});
             if (commit.truncated) try w.writeAll("Commit message truncated.\n");
@@ -566,7 +586,7 @@ pub fn runReview(init: std.process.Init, args: *Args, project: Project, out: Out
     if (skipped.identifiers) try w.print("Only the first {d} distinct identifiers were searched.\n", .{review.max_review_names});
     if (skipped.candidates) try w.writeAll("Some candidate records were skipped at the search limit.\n");
     if (skipped.patch != null and result.matches.len == 0 and result.omitted == 0) return;
-    if (result.empty_store) return w.writeAll("No recorded engineering memory in this checkout.\n");
+    if (result.empty_store) return out.list().hint("No recorded engineering memory in this checkout.");
     try writeEvidenceMatches(project, out, result);
 }
 
@@ -590,12 +610,11 @@ fn writeEvidenceMatches(project: Project, out: Output, result: anytype) !void {
     const reviewing = @TypeOf(result) == review.Review;
     const trace = if (reviewing) result.history orelse Trace{} else result.history;
     if (result.matches.len == 0) {
-        if (result.omitted > 0) return w.writeAll("No matching passage fits the byte budget.\n");
-        return w.writeAll("No matching evidence in local records.\n");
+        return list.hint(if (result.omitted > 0) "No matching passage fits the byte budget." else "No matching evidence in local records.");
     }
     try w.writeByte('\n');
     for (result.matches) |match| {
-        try list.record(match.record);
+        try list.found(arena, match.record);
         if (match.check) |check| try list.assessment(arena, check);
         if (match.file) |file| try list.field("Related file", file);
         if (match.locations) |locations| {
@@ -621,12 +640,9 @@ fn writeEvidenceMatches(project: Project, out: Output, result: anytype) !void {
             try list.field(if (match.edited_identifier) "Check change" else if (match.git == null) "Text only" else "Text match", reason);
             if (identifier.via) |via| try list.field("Earlier record", try arena.print("{s}:{d}", .{ via.id, via.line }));
         }
-        try list.field("Path", try arena.print("{s}:{d}", .{ match.record.path, match.passage.line }));
-        try list.passages(match.record, match.context.passages, match.context.omitted);
-        if (match.findings) |extra| {
-            try list.field("Path", try arena.print("{s}:{d}", .{ match.record.path, extra.line }));
-            try list.passage(extra.heading, extra.text);
-        }
+        try list.passages(match.record, match.context.passages);
+        if (match.findings) |extra| try list.passage(extra.heading, extra.text);
+        if (match.context.omitted) try list.moreContext(arena, match.record.id);
     }
     try list.omitted(result.omitted, .match, true);
 }
@@ -637,28 +653,28 @@ test "the excerpt centers the matching line and marks both cuts" {
     const a = arena.allocator();
     var buf: [512]u8 = undefined;
     var w = std.Io.Writer.fixed(&buf);
-    const search: Search = .{ .arena = a, .term = .{ .writer = &w, .mode = .no_color }, .columns = 20, .now = 0 };
+    const search: Search = .{ .arena = a, .list = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 32 } };
     const text = "First sentence\nBefore the fix\nCache restored\nAfter the fix.\nFinal sentence";
     const start = mem.find(u8, text, "Cache").?;
     var locations: Locations = .{};
     try locations.add(a, &.{text[start..][0..5]}, false, 0);
     try search.excerpt(text, locations);
-    try std.testing.expectEqualStrings("\n  ... Before the fix\n  Cache restored\n  After the fix. ...\n", w.buffered());
+    try std.testing.expectEqualStrings("  Passage ... Before the fix\n          Cache restored\n          After the fix. ...\n", w.buffered());
 }
 
-test "highlights cover the original spelling, including overlapping hits and wrapped words" {
+test "underlined matches cover the original spelling, including overlapping hits and wrapped words" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
     var buf: [512]u8 = undefined;
     var w = std.Io.Writer.fixed(&buf);
-    const search: Search = .{ .arena = a, .term = .{ .writer = &w, .mode = .escape_codes }, .columns = 8, .now = 0 };
+    const search: Search = .{ .arena = a, .list = .{ .term = .{ .writer = &w, .mode = .escape_codes }, .columns = 18 } };
     const text = "Reinstalls café";
     var locations: Locations = .{};
     try locations.add(a, &.{text[0..10]}, false, 0);
     try locations.add(a, &.{text[2..9]}, true, 1);
-    try search.title(text, locations);
-    try std.testing.expectEqualStrings("\x1b[33mReinstal\x1b[0m\n\x1b[33mls\x1b[0m café\n", w.buffered());
+    try search.excerpt(text, locations);
+    try std.testing.expectEqualStrings("  \x1b[2mPassage\x1b[0m\n  \x1b[4mReinstal\x1b[0m\n  \x1b[4mls\x1b[0m café\n", w.buffered());
 }
 
 test "a passage matching both words wins over a title or a single repeated word" {

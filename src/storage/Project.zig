@@ -299,7 +299,7 @@ fn save(p: Project, registry: ?Registry, dir: Dir, record: Record, permissions: 
     try writeAtomic(p.io, dir, "RECORD.md", record.text, permissions);
     const result = if (writer) |w| w.finish(.{ .put = record }) else |err| err;
     result catch |err| {
-        diagnostic(.yellow, "Saved {s}, but the index update failed ({t}). Run 'lorebin sync' to retry.", .{ id, err });
+        diagnostic(.plain, "Saved {s}, but the index update failed ({t}). Run 'lorebin sync' to retry.", .{ id, err });
     };
     return record.summary;
 }

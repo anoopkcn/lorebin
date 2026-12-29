@@ -174,7 +174,7 @@ pub fn openWritable(arena: mem.Allocator, io: Io, file: [:0]const u8, current: ?
             try r.register(current.?.id, k, current.?.path);
             moveConnections(r, current.?, k) catch |err| switch (err) {
                 error.OutOfMemory => return err,
-                else => diagnostic(.yellow, "Could not move the connections of {s} into .lorebin/connections: {t}", .{ current.?.path, err }),
+                else => diagnostic(.plain, "Could not move the connections of {s} into .lorebin/connections: {t}", .{ current.?.path, err }),
             };
         }
         try sqlite.exec(db.?, "COMMIT;");
@@ -282,7 +282,7 @@ fn register(r: Registry, id: Str, key: Str, path: Str) !void {
 fn warnRegistration(project: Project, err: anyerror) void {
     switch (err) {
         error.PermissionDenied, error.AccessDenied, error.ReadOnlyFileSystem => {},
-        else => diagnostic(.yellow, "Could not register {s}: {t}", .{ project.path, err }),
+        else => diagnostic(.plain, "Could not register {s}: {t}", .{ project.path, err }),
     }
 }
 
@@ -465,7 +465,7 @@ pub const Slugs = struct {
         diagnostic(.red, "Ambiguous project slug '{s}'. Use a unique slug or the full project ID.", .{name});
         for (names.entries.items) |entry| {
             if (mem.eql(u8, entry.short, name) or mem.eql(u8, names.paths.get(entry.path).?, name)) {
-                terminal.diagnosticCandidate(names.forCheckout(entry.id, entry.path) orelse entry.id, entry.path);
+                terminal.diagnosticRow(names.forCheckout(entry.id, entry.path) orelse entry.id, "project", entry.path);
             }
         }
         return error.Ambiguous;
@@ -540,7 +540,7 @@ fn resolveMode(r: Registry, id: Str, report: bool) !Project {
         const candidate = try r.checkout(id, path, try sqlite.column(stmt, 1));
         if (sql.sqlite3_column_int(stmt, 2) != 0) {
             if (candidate) |p| return p;
-            if (report) diagnostic(.yellow, "Preferred checkout unavailable: {s}", .{path});
+            if (report) diagnostic(.plain, "Preferred checkout unavailable: {s}", .{path});
             return error.ProjectUnavailable;
         }
         const p = candidate orelse continue;
@@ -550,9 +550,9 @@ fn resolveMode(r: Registry, id: Str, report: bool) !Project {
             if (!report) return error.Ambiguous;
             if (!ambiguous) {
                 diagnostic(.red, "Ambiguous project {s}. Use 'lorebin project --prefer DIR'.", .{id});
-                diagnostic(.bold, "{s}", .{first.path});
+                diagnostic(.plain, "{s}", .{first.path});
             }
-            diagnostic(.bold, "{s}", .{p.path});
+            diagnostic(.plain, "{s}", .{p.path});
             ambiguous = true;
         } else selected = p;
     }
@@ -607,7 +607,7 @@ pub fn discover(r: Registry, path: Str) ![]Checkout {
                 if (mem.eql(u8, entry.basename, skip)) break;
             } else walker.enter(r.io, entry) catch |err| switch (err) {
                 error.OutOfMemory => return err,
-                else => diagnostic(.yellow, "Skipping {s}: {t}", .{ entry.path, err }),
+                else => diagnostic(.plain, "Skipping {s}: {t}", .{ entry.path, err }),
             };
             continue;
         }
@@ -615,7 +615,7 @@ pub fn discover(r: Registry, path: Str) ![]Checkout {
         const p = Project.openWith(r.arena, r.io, dir, false, r.access) catch |err| switch (err) {
             error.OutOfMemory => return err,
             else => {
-                if (err != error.InvalidRecord) diagnostic(.yellow, "Skipping {s}: {t}", .{ dir, err });
+                if (err != error.InvalidRecord) diagnostic(.plain, "Skipping {s}: {t}", .{ dir, err });
                 continue;
             },
         };
