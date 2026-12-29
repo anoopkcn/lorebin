@@ -687,16 +687,39 @@ fn showSessionItem(c: Session, out: Output, ref: Str, partial: bool, rev: ?Str, 
     return true;
 }
 
-fn readRevision(init: std.process.Init, project: Project, id: Str, revision: Str) !Str {
-    if (try project.readIfPresent(id)) |current| {
-        if (eq(current.summary.revision, revision)) return current.text;
+const Version = struct { revision: Str, body: Str };
+
+fn readRevision(init: std.process.Init, project: Project, id: Str, prefix: Str) !Version {
+    if (prefix.len > 64 or mem.findNone(u8, prefix, "0123456789abcdef") != null) return error.MissingRecord;
+    if (prefix.len < 4) return invalid("Use at least the first 4 characters of a revision hash.", .{});
+    const current = try project.readIfPresent(id);
+    if (current) |record| {
+        if (eq(record.summary.revision, prefix)) return .{ .revision = prefix, .body = record.text };
     }
     const client = try Session.open(init, project, null, null);
     defer client.close();
+    const revision = if (prefix.len == 64) prefix else blk: {
+        const reply = try client.query(.{ .history = .{ .id = id, .compact = true } });
+        var match: ?Str = null;
+        var saved = mem.tokenizeScalar(u8, reply.body orelse "", '\n');
+        while (saved.next()) |hash| match = try matchRevision(match, hash, prefix);
+        for (reply.archived) |hash| match = try matchRevision(match, hash, prefix);
+        break :blk match orelse return error.MissingRecord;
+    };
+    if (current) |record| if (eq(record.summary.revision, revision)) return .{ .revision = revision, .body = record.text };
     const reply = try client.query(.{ .history = .{ .id = id, .revision = .{ .bytes = revision } } });
     const body = reply.body orelse return error.InvalidResponse;
     if (!eq(try Record.revision(project.arena, body), revision)) return error.StaleRevision;
-    return body;
+    return .{ .revision = revision, .body = body };
+}
+
+fn matchRevision(found: ?Str, hash: Str, prefix: Str) !?Str {
+    if (!mem.startsWith(u8, hash, prefix)) return found;
+    if (found) |other| if (!eq(other, hash)) {
+        diagnostic(.red, "Several revisions start with '{s}'. Use more characters.", .{prefix});
+        return error.Ambiguous;
+    };
+    return hash;
 }
 
 pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: ItemView, options: struct { revision: ?Str = null, markdown: bool = false, agent: ?Str = null }) !void {
@@ -737,9 +760,9 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
         item_here orelse try Session.resolveItem(project, registry, reference);
     var record = switch (target_item) {
         .record => |id| if (options.revision) |rev| blk: {
-            const body = try readRevision(init, project, id, rev);
-            if (options.markdown) return if (out.json) out.result(body) else out.term.writer.writeAll(body);
-            break :blk try Record.parseStored(arena, id, body, rev);
+            const version = try readRevision(init, project, id, rev);
+            if (options.markdown) return if (out.json) out.result(version.body) else out.term.writer.writeAll(version.body);
+            break :blk try Record.parseStored(arena, id, version.body, version.revision);
         } else try project.read(id),
         .suggestion => |item| if (options.revision == null) try item.asRecord(project) else return error.InvalidInput,
     };

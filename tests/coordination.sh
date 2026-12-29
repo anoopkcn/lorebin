@@ -184,6 +184,12 @@ rev=$(local_bin show "$t" --history --json | jq -er '.result[1].revision')
 local_bin show "$t" --revision "$rev" --format markdown | grep -q 'STATUS: OPEN'
 reject 2 local_bin show "$active" --revision "$rev"
 reject 3 local_bin show "$t" --revision missing
+local_bin show "$t" --revision "$(printf '%.12s' "$rev")" --format markdown | grep -q 'STATUS: OPEN'
+local_bin show "$t" --revision "$rev" --json >full
+local_bin show "$t" --revision "$(printf '%.12s' "$rev")" --json | cmp - full
+reject 2 local_bin show "$t" --revision "$(printf '%.3s' "$rev")"
+grep -Fq 'first 4 characters' err
+reject 3 local_bin show "$t" --revision "$(printf '%s' "$rev" | cut -c1-12 | tr '0-9a-f' '1-9a-f0')"
 reject 2 local_bin edit "$t" --reopen
 reject 2 local_bin reopen "$t" --title "Unexpected change"
 reject 5 local_bin reopen "$t" --revision "$rev"

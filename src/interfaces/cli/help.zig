@@ -1056,7 +1056,8 @@ pub fn command(cmd: Command) Page {
             \\Private reviews stay with the receiving project. For work, history
             \\includes the stage of each revision, claims and check reports.
             \\After removal use the full ID for history and saved revisions.
-            \\Use --revision to read one saved record. It preserves the recorded
+            \\Use --revision to read one saved record. Pass its hash or enough of
+            \\its first characters to be unique. It preserves the recorded
             \\links and actions. Omit --revision to check current assessments,
             \\replacements, file changes and unmet prerequisites.
             \\
