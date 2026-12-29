@@ -219,6 +219,7 @@ done
 "$bin" completion bash --line 'lorebin edit --rel' --json | jq -e '.result.mode == "words" and any(.result.items[]; .value == "--relation")' >/dev/null
 "$bin" completion bash --line 'lorebin unknown ' --json | jq -e '.result == {mode: "words", items: []}' >/dev/null
 test "$("$bin" completion bash --line 'lorebin list --type "no')" = "$(printf 'words\nnote')"
+test "$("$bin" completion bash --line 'lorebin ls --type "no')" = "$(printf 'words\nnote')"
 test "$("$bin" completion bash --line 'lorebin list --ty\')" = "$(printf 'words')"
 
 for name in lib other project; do

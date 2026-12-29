@@ -124,6 +124,8 @@ test ! -e .lorebin
 
 "$bin" edit --help | grep -q '^  -a, --append SECTION'
 "$bin" list --help | grep -q '^  -r, --reverse '
+test "$("$bin" ls --help)" = "$("$bin" list --help)"
+test "$("$bin" help ls)" = "$("$bin" help list)"
 mkdir -p short
 (
     cd short
@@ -1266,6 +1268,8 @@ mkdir combined
     "$bin" resolve cache.ttl --json | jq -e '.result.status == "unknown"' >/dev/null
     "$bin" list --outbox --type rule --status accepted --json | jq -e --arg id "$adopted" '.result[0].record_id == $id' >/dev/null
     test "$("$bin" list --status accepted --quiet)" = "$suggestion"
+    test "$("$bin" ls --status accepted --quiet)" = "$suggestion"
+    test "$("$bin" ls)" = "$("$bin" list)"
     "$bin" list --status accepted --status dismissed --json | jq -e '.result | map(.status) == ["accepted","dismissed","dismissed"]' >/dev/null
     expect_error 2 recall --broad cache --type fact --status open
     grep -q 'Only a task' err

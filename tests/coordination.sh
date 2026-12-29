@@ -43,7 +43,7 @@ reject() {
 }
 local_bin project --init >/dev/null
 test "$(local_bin list --type task --json | jq -r '.result|length')" = 0
-for old in status verify done resume suggestion new ls todo why similar work record proposal remember inbox records version init history ref explain request reply withdraw process renew release; do
+for old in status verify done resume suggestion new todo why similar work record proposal remember inbox records version init history ref explain request reply withdraw process renew release; do
     reject 2 local_bin "$old" --help
 done
 reject 2 local_bin list --records --ready

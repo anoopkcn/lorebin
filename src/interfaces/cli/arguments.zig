@@ -83,7 +83,8 @@ pub const commands = struct {
     };
 
     pub fn parse(name: Str) ?commands.Command {
-        for (public_commands) |cmd| if (mem.eql(u8, cmd.path(), name)) return cmd;
+        const path = if (mem.eql(u8, name, "ls")) "list" else name;
+        for (public_commands) |cmd| if (mem.eql(u8, cmd.path(), path)) return cmd;
         return null;
     }
 

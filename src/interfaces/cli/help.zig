@@ -685,6 +685,8 @@ pub fn command(cmd: Command) Page {
             .{ "--updated", "Sort by last update instead of creation" },
             .{ "--reverse", "Show the oldest items first" },
         },
+            \\You can type 'ls' instead of 'list'.
+            \\
             \\The overview has two groups. Inbox lists open tasks and pending
             \\incoming suggestions. Records lists closed tasks and current
             \\notes, facts and rules. Each group shows its 10 newest items and
