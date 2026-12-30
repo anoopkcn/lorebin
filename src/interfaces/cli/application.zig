@@ -180,8 +180,8 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (help_flag and args.values.items.len == 1 and args.remove("--all") != null)
         return out.helpPage(help.all);
     if (args.values.items.len == 0 or !eq(args.values.items[0], "skill")) args.agent = try args.once("--agent");
-    if (args.values.items.len == 0) return out.helpPage(help.overview);
-    const first = args.take();
+    if (help_flag and args.values.items.len == 0) return out.helpPage(help.overview);
+    const first = if (args.values.items.len == 0) "list" else args.take();
     if (eq(first, "report")) return invalid("Use 'lorebin add TITLE --claim CLAIM --check passed|failed' to save a result.", .{});
     if (eq(first, "link")) return invalid("Use 'lorebin edit SOURCE --link TARGET' to connect two memories.", .{});
     if (eq(first, "unlink")) return invalid("Use 'lorebin edit SOURCE --unlink TARGET' to remove a link.", .{});

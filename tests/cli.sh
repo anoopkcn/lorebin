@@ -46,7 +46,9 @@ git_init() {
 
 menu=$(env -u NO_COLOR TERM=xterm-256color CLICOLOR_FORCE=1 "$bin" --help)
 test "$("$bin" --help --json | jq -r .result)" = "$menu"
-test "$("$bin")" = "$menu"
+test "$("$bin" help)" = "$menu"
+expect_error 3
+grep -Fq 'No Lorebin project found' err
 "$bin" --root missing --help --all >reference
 "$bin" --help --all --json | jq -j .result | cmp - reference
 printf '%s\n' "$menu" | grep -Fq 'lorebin --help --all'
@@ -279,6 +281,7 @@ mkdir browse
     "$bin" project --init >/dev/null
     printf 'Inbox empty\n\nRecords empty\n' >expected
     "$bin" list | cmp - expected
+    "$bin" | cmp - expected
     test "$("$bin" list --tag missing)" = "No matching tasks, suggestions or records."
     test "$("$bin" list --all)" = "No matching items in this project."
     test -z "$("$bin" list --mine)"
@@ -296,6 +299,10 @@ mkdir browse
     new=$("$bin" add --type fact "Revised finding" --supersedes "$old")
     decision=$("$bin" add "Selected method" --type rule)
     "$bin" list >summary
+    "$bin" | cmp - summary
+    "$bin" --root . --read-only | cmp - summary
+    test "$("$bin" --json)" = "$("$bin" list --json)"
+    test "$("$bin" --quiet)" = "$("$bin" list --quiet)"
     {
         echo 'Inbox 2 tasks · 0 notes · 1 fact · 0 rules'
         sed -n '2,4p' summary

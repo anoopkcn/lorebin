@@ -142,7 +142,9 @@ pub const overview =
     \\Lorebin keeps project memories and tracks actions on their timelines.
     \\
     \\Usage:
-    \\  lorebin <command> [arguments] [options]
+    \\  lorebin [command] [arguments] [options]
+    \\
+    \\With no command, Lorebin runs 'list'.
     \\
     \\Everyday commands:
     \\  add         Create a task, note, fact or rule
@@ -231,7 +233,7 @@ const short_options = blk: {
 
 pub const all = blk: {
     @setEvalBranchQuota(500000);
-    var text: Str = "Usage: lorebin <command> [arguments] [options]\n\n";
+    var text: Str = "Usage: lorebin [command] [arguments] [options]\n\nWith no command, Lorebin runs 'list'.\n\n";
     for (commands.public_commands) |cmd| {
         text = text ++ command(cmd).compact;
         for (extras(cmd)) |other| text = text ++ other.page.compact;
