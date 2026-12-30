@@ -537,3 +537,32 @@ test "an occupied ID is left intact and creation retries with fresh randomness" 
     try testing.expect(isId(other) and !mem.eql(u8, id, other));
     try tmp.dir.access(io, id, .{});
 }
+
+pub const Worktree = struct {
+    admin: Str,
+    primary: Str,
+
+    pub fn detect(arena: mem.Allocator, io: Io, path: Str) !?Worktree {
+        const git = try Dir.path.join(arena, &.{ path, ".git" });
+        const text = Dir.cwd().readFileAlloc(io, git, arena, .limited(4096)) catch |err| switch (err) {
+            error.FileNotFound, error.IsDir, error.AccessDenied, error.PermissionDenied => return null,
+            else => return err,
+        };
+        const target = mem.cutPrefix(u8, mem.trimEnd(u8, text, "\r\n"), "gitdir: ") orelse return null;
+        const admin = try Dir.path.resolveAlloc(arena, &.{ path, target });
+        const trees = Dir.path.dirname(admin) orelse return null;
+        if (!mem.eql(u8, Dir.path.basename(trees), "worktrees")) return null;
+        const common = Dir.path.dirname(trees) orelse return null;
+        const primary = Dir.path.dirname(common) orelse return null;
+        if (!mem.eql(u8, Dir.path.basename(common), ".git")) return null;
+        const backlink = try Dir.path.join(arena, &.{ admin, "gitdir" });
+        const contents = Dir.cwd().readFileAlloc(io, backlink, arena, .limited(4096)) catch return null;
+        const linked = try Dir.path.resolveAlloc(arena, &.{ admin, mem.trimEnd(u8, contents, "\r\n") });
+        if (!mem.eql(u8, linked, git)) return null;
+        return .{ .admin = admin, .primary = primary };
+    }
+};
+
+pub fn isLinkedWorktree(p: Project) !bool {
+    return try Worktree.detect(p.arena, p.io, p.path) != null;
+}

@@ -101,6 +101,27 @@ pub fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
         return;
     }
 
+    if (action == .prune) {
+        const preview = args.remove("--dry-run") != null;
+        try args.done();
+        if (preview) try init.environ_map.put("LOREBIN_READ_ONLY", "1");
+        const project = try checkout.open(init, root, false);
+        defer project.close();
+        const registry = try checkout.registry(init, project, !preview);
+        defer registry.close();
+        const removed = try registry.prune(project, preview);
+        if (out.json) return out.result(.{ .dry_run = preview, .worktrees = removed });
+        for (removed) |item| {
+            if (out.quiet) {
+                try out.printId(item.path);
+            } else {
+                try out.term.writer.print("{s} {s} ({d} {s})\n", .{
+                    if (preview) "Would prune" else "Pruned", item.path, item.drafts, if (item.drafts == 1) "draft" else "drafts",
+                });
+            }
+        }
+        return;
+    }
     if (root != null) return error.InvalidInput;
     switch (action) {
         .prefer => {
@@ -542,6 +563,7 @@ pub fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
         const dry = args.remove("--dry-run") != null;
         try args.done();
         if (try c.shared()) return listing.displayAccepted(out, try c.process(dry), dry);
+        if (try p.isLinkedWorktree()) return invalid("Run automatic acceptance in the primary checkout.", .{});
         if (try s.acceptance() != .automatic) return error.AcceptanceDisabled;
         const reg = try checkout.registry(init, p, !dry);
         defer reg.close();
@@ -549,6 +571,7 @@ pub fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
         const here = p.id;
         const delegation = try lorebin.storage.Policy.loadDelegation(s);
         for (try Suggestion.list(reg, here, .{ .box = .inbox, .include_body = true })) |item| {
+            if (item.edit_target != null) continue;
             if (item.state.status != .pending or delegation.from == null and !eq(item.state.sender, here)) continue;
             if (!try lorebin.storage.Policy.allows(delegation, p, item.state.sender, try item.asRecord(p))) continue;
             const accepted = if (dry) item else try Suggestion.accept(reg, s, item.id, .{ .actor = c.actor, .expected = item.type, .reviewed = item.content() });

@@ -213,7 +213,10 @@ for form in "$private" "--inbox $private" "$private --inbox"; do
     reject 4 env LOREBIN_ALLOW_WRITES=add,add.draft,add.inbox,edit "$bin" --root local add $form
 done
 reject 2 local_bin add "$private" --tag extra
-reject 2 local_bin add "$private" --inbox
+suggested_edit=$(local_bin edit "$titled" --title "Inbox title" --draft)
+review=$(local_bin add "$suggested_edit" --inbox)
+test "$review" = "$(local_bin list --inbox --status pending --quiet)"
+local_bin dismiss "$review" >/dev/null
 local_bin show "$titled" --json | jq -e '.result.record.title == "d-cafe"' >/dev/null
 test "$titled" = "$(LOREBIN_ALLOW_WRITES=add.submit local_bin add "${private%????}")"
 local_bin show "$titled" --json | jq -e '.result.record.title == "Revised title"' >/dev/null

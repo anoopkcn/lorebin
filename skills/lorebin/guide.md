@@ -116,7 +116,7 @@ For a setting that `resolve` should return, include `--subject NAME` and `--data
 
 Verify each write with `show` and cite its ID. Identify pending suggestions by their `s-` IDs. Use `list --inbox` for open tasks and incoming suggestions or `list --inbox --status pending` for pending suggestions alone. Use `list --outbox` for suggestions you sent to another project or a shared host.
 
-Use `--draft` only when authorized to save privately in this checkout, such as while the shared host is offline. A draft stays local until published. When authorized to share it, publish it with `add DRAFT` or send a new draft for approval with `add DRAFT --inbox`. Find `DRAFT` with `list --drafts`.
+In a linked Git worktree, ordinary `add` and `edit` commands save private drafts. Use `--publish` only when authorized to write directly. Elsewhere, use `--draft` to save privately. Find drafts with `list --drafts`. When authorized, send a draft to the project inbox with `add DRAFT --inbox`. In a linked worktree, `add DRAFT` also submits it for review. In the primary checkout, `add DRAFT` publishes it directly. Review submitted edits in the primary checkout.
 
 ## Queue
 

@@ -140,7 +140,7 @@ pub fn publish(c: Session, out: Output, publication: Drafts.Publication, draft: 
         var properties = std.Io.Writer.Allocating.init(p.arena);
         var source: ?Str = null;
         for (rec.properties) |prop| {
-            if (eq(prop.key, "TYPE") or eq(prop.key, "CREATED") or eq(prop.key, "UPDATED") or eq(prop.key, "STATUS") or eq(prop.key, "SLUG")) continue;
+            if (eq(prop.key, "TYPE") or eq(prop.key, "CREATED") or eq(prop.key, "UPDATED") or eq(prop.key, "STATUS")) continue;
             if (eq(prop.key, "SOURCE")) {
                 if (source != null or mem.findScalar(u8, prop.value, ',') != null) return error.InvalidInput;
                 source = prop.value;
@@ -207,7 +207,24 @@ pub fn drafts(c: Session, out: Output, cmd: commands.Draft, id: Str, title: ?Str
         .submit => {
             var submission = c;
             submission.key = data.request;
-            try submission.publish(out, try data.publication(suggest), false);
+            const p = c.state.project;
+            const local = !try c.shared();
+            const review = suggest or (local and try p.isLinkedWorktree());
+            if (review and local and data.item.target != null) {
+                const registry = try checkout.registry(c.init, p, true);
+                defer registry.close();
+                const item = try Suggestion.send(registry, p, .{
+                    .id = try c.state.id("s-"),
+                    .state = .{ .sender = p.id, .recipient = p.id },
+                    .type = data.item.kind,
+                    .title = try p.arena.print("Edit {s} ({s})", .{ data.item.title, data.item.target.? }),
+                    .body = data.item.body,
+                    .edit_target = data.item.target,
+                    .source = null,
+                    .edit_base = data.item.base,
+                }, false);
+                if (out.json) try out.result(item.view(p.id)) else try out.receipt("Suggested", .green, item.id, @tagName(item.type), item.title);
+            } else try submission.publish(out, try data.publication(review), false);
             return Drafts.remove(c.state, data);
         },
         .list => return error.InvalidInput,

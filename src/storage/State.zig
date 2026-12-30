@@ -275,7 +275,9 @@ pub fn history(s: State, record_id: Str, compact: bool) !History {
     var workflows: std.ArrayList(Workflow.TaskState) = .empty;
     var revisions: std.ArrayList(Str) = .empty;
     var archived: std.ArrayList(Str) = .empty;
-    const q = try s.prepare("SELECT revision,body FROM versions WHERE id=? AND revision!='' ORDER BY seq DESC", .{record_id});
+    const q = try s.prepare("SELECT revision,body FROM (SELECT seq,revision,body,0 AS retired FROM versions WHERE id=?1 AND revision!='' " ++
+        "UNION ALL SELECT max(seq),revision,body,1 FROM state_versions AS saved WHERE owner='archive:' || (SELECT key FROM local_checkout) AND id=?1 AND revision!='' " ++
+        "AND NOT EXISTS(SELECT 1 FROM versions WHERE id=?1 AND revision=saved.revision) GROUP BY revision) ORDER BY retired,seq DESC", .{record_id});
     defer _ = sql.sqlite3_finalize(q);
     while (try sqlite.step(q)) {
         const revision = try sqlite.column(q, 0);
@@ -325,6 +327,7 @@ pub fn fork(s: State) !void {
     if (try s.setting("url") != null or try s.setting("hosted") != null) return error.AccessDenied;
     try s.exec("BEGIN IMMEDIATE");
     errdefer s.rollback();
+    try s.exec("DELETE FROM state_versions WHERE owner='archive:' || (SELECT key FROM local_checkout)");
     try s.exec("DELETE FROM settings; DELETE FROM releases; DELETE FROM retired; DELETE FROM grants; DELETE FROM claims; DELETE FROM receipts; DELETE FROM prepared; DELETE FROM reports; DELETE FROM proposals; DELETE FROM events; DELETE FROM versions; DELETE FROM intent; COMMIT");
 }
 
@@ -453,4 +456,14 @@ test "replacing access revokes the previous lease and joined checkouts cannot gr
     try testing.expectError(error.AccessDenied, Policy.grant(s, "worker", "editor"));
     try testing.expectError(error.AccessDenied, Policy.set(s, "checks", "optional", .{}));
     try testing.expectError(error.AccessDenied, Policy.revoke(s, "worker"));
+}
+
+pub fn retire(r: Registry, owner: Str, primary: Str) !void {
+    try r.write("UPDATE state_drafts SET owner=? WHERE owner=?", .{ primary, owner });
+    try r.write("UPDATE state_versions SET owner='archive:' || ? WHERE owner=?", .{ primary, owner });
+    inline for (tables) |table| {
+        if (comptime !eq(table.name, "drafts") and !eq(table.name, "versions")) {
+            try r.write("DELETE FROM state_" ++ table.name ++ " WHERE owner=?", .{owner});
+        }
+    }
 }

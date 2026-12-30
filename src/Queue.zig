@@ -86,7 +86,7 @@ fn read(s: State, registry: ?Registry, actor: Principal, selection: Command.Quer
         .history => |r| {
             const id = r.id;
             if (r.revision) |rev| {
-                const body = try s.get("SELECT body FROM versions WHERE id=? AND revision=?", .{ id, rev.bytes }) orelse return error.MissingRecord;
+                const body = try s.get("SELECT body FROM state_versions WHERE id=? AND revision=? AND owner IN (SELECT key FROM local_checkout UNION ALL SELECT 'archive:' || key FROM local_checkout)", .{ id, rev.bytes }) orelse return error.MissingRecord;
                 return .{ .id = id, .body = body };
             }
             const versions = try s.history(id, r.compact);

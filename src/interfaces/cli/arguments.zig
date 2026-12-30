@@ -17,7 +17,7 @@ pub const commands = struct {
     pub const Show = enum { item, history, references, evidence, trace };
     pub const Suggestion = enum { list, history, review, request, reply, accept, dismiss, withdraw, process };
     pub const Draft = enum { list, edit, submit, discard };
-    pub const Project = enum { show, init, status, list, join, leave, connections, connect, disconnect, scope, discover, prefer, forget, fork };
+    pub const Project = enum { show, init, status, list, join, leave, connections, connect, disconnect, scope, discover, prefer, forget, prune, fork };
     pub const Policy = enum { show, set, grant, revoke };
 
     pub const Command = union(enum) {
@@ -205,6 +205,7 @@ pub const access = struct {
         @"project.discover",
         @"project.prefer",
         @"project.forget",
+        @"project.prune",
         @"project.fork",
         @"policy.set",
         @"policy.grant",
@@ -250,7 +251,7 @@ pub const access = struct {
         return names.items;
     }
 
-    fn authorize(env: *const Map, op: Write) !void {
+    pub fn authorize(env: *const Map, op: Write) !void {
         if (Project.readOnlyEnv(env)) return error.ReadOnly;
         const list = env.get("LOREBIN_ALLOW_WRITES") orelse return;
         var it = mem.splitScalar(u8, list, ',');
@@ -263,11 +264,12 @@ pub const access = struct {
         return switch (args.topic) {
             .version, .help, .review, .completion, .recall, .context, .list, .show, .resolve, .doctor, .query => null,
             .skill => if (dry) null else if (args.flagIndex("--setup") != null) .@"skill.setup" else if (args.flagIndex("--remove") != null) .@"skill.remove" else null,
-            .add => if (args.flagIndex("--to") != null) .@"add.to" else if (args.flagIndex("--inbox") != null) .@"add.inbox" else if (args.flagIndex("--draft") != null) .@"add.draft" else if (args.flagIndex("--claim") != null) .@"add.claim" else .add,
-            .edit => if (args.flagIndex("--draft") != null) .@"edit.draft" else if (dry) null else .edit,
+            .add => if (args.flagIndex("--to") != null) .@"add.to" else if (args.flagIndex("--inbox") != null) .@"add.inbox" else if (args.implicit_draft or args.flagIndex("--draft") != null) .@"add.draft" else if (args.flagIndex("--claim") != null) .@"add.claim" else .add,
+            .edit => if (args.implicit_draft or args.flagIndex("--draft") != null) .@"edit.draft" else if (dry) null else .edit,
             .remove => if (dry) null else .remove,
             .project => |op| switch (op) {
                 .show, .status, .list, .connections => null,
+                .prune => if (dry) null else .@"project.prune",
                 .scope => if (args.values.items.len == 0) null else .@"project.scope",
                 inline else => |v| @field(Write, "project." ++ @tagName(v)),
             },
@@ -351,6 +353,7 @@ pub fn isDraftRef(ref: Str) bool {
 pub const Args = struct {
     values: std.ArrayList(Str),
     flag_end: usize,
+    implicit_draft: bool = false,
     agent: ?Str = null,
     key: ?Str = null,
     retry: union(enum) { none, receipt, prepared: Str } = .none,

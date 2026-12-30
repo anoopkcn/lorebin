@@ -280,7 +280,10 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
     const inbox = args.remove("--inbox") != null;
     if (inbox and target != null) return invalid("Choose --inbox for a local suggestion or --to PROJECT to send it elsewhere.", .{});
     const queued = inbox or target != null;
-    const private = !queued and args.remove("--draft") != null;
+    const direct = args.remove("--publish") != null;
+    const draft_only = args.remove("--draft") != null;
+    if ((queued and (direct or draft_only)) or (direct and draft_only)) return error.InvalidInput;
+    const private = draft_only or args.implicit_draft;
     const producer = try args.once("--producer");
     const run_id = try args.once("--run");
     const event = try args.once("--event");
@@ -570,7 +573,7 @@ pub fn runEdit(args: *Args, refs: *Registry.References, out: Output) !void {
             .record => |id| {
                 if (input != null) return error.InvalidInput;
                 if (title) |name| try edits.append(arena, .{ .title = name });
-                return editRecord(args, refs, out, id, .{ .edits = edits.items, .links = links, .dry_run = dry_run });
+                return editRecord(args, refs, out, id, .{ .private = args.implicit_draft, .edits = edits.items, .links = links, .dry_run = dry_run });
             },
             .suggestion => |suggestion| return if (links.len != 0 or dry_run) invalid(saved_only, .{}) else runSuggestionEdit(refs.init, args, p, out, suggestion, title, input, edits.items),
         }
@@ -578,7 +581,10 @@ pub fn runEdit(args: *Args, refs: *Registry.References, out: Output) !void {
     const revision = try args.once("--revision");
     if (title) |name| try edits.append(arena, .{ .title = name });
     if (args.flagIndex("--status") != null) return invalid("Use 'finish CLAIM' to close work or 'reopen ID' to reopen it.", .{});
-    const private = args.remove("--draft") != null;
+    const direct = args.remove("--publish") != null;
+    const draft_only = args.remove("--draft") != null;
+    if (direct and draft_only) return error.InvalidInput;
+    const private = draft_only or args.implicit_draft;
     if (private and dry_run) return invalid("Choose --draft to save privately or --dry-run to save nothing.", .{});
     const capture = try record_input.captureVerification(refs.init, args, p);
     inline for (.{ .add, .remove }) |action| {
@@ -703,6 +709,7 @@ fn previewLink(refs: *Registry.References, out: Output, change: LinkChange) !voi
 }
 
 fn runSuggestionEdit(init: std.process.Init, args: *Args, project: Project, out: Output, item: Suggestion, title: ?Str, input: ?Input, labels: []const Record.Edit) !void {
+    if (args.implicit_draft) try arguments.access.authorize(init.environ_map, .edit);
     args.retry = .none;
     const here = project.id;
     {
@@ -761,6 +768,7 @@ pub fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out
     const client = try Session.from(init, project, args.*);
     defer client.close();
     const shared = try client.shared();
+    if (!shared and (cmd == .accept or cmd == .dismiss) and try project.isLinkedWorktree()) return invalid("Review and accept suggestions in the primary checkout.", .{});
     const responding = cmd == .review or cmd == .request or cmd == .reply;
     const reviewer = if (responding and !shared) try args.once("--reviewer") else null;
     const section = if (cmd == .request) "Changes" else if (responding) try args.once("--section") orelse "Evidence" else null;

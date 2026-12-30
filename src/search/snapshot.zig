@@ -139,3 +139,37 @@ pub fn lookup(ids: []const Str, id: Str, cursor: *usize) ?usize {
 fn orderIds(id: Str, item: Str) std.math.Order {
     return mem.order(u8, id, item);
 }
+
+pub fn prune(checkout: Checkout, key: Str) !void {
+    const path = try cachePath(checkout);
+    var db: ?*sql.sqlite3 = null;
+    defer _ = sql.sqlite3_close(db);
+    if (!try sqlite.open(&db, path, .read_only)) return;
+    if (try sqlite.userVersion(db.?) != schema_version) return;
+    _ = sql.sqlite3_close(db);
+    db = null;
+    _ = try sqlite.open(&db, path, .existing);
+    const handle = db.?;
+    try sqlite.exec(handle, "BEGIN IMMEDIATE");
+    const number = blk: {
+        const q = try sqlite.prepare(handle, "SELECT number FROM partitions WHERE project=? AND checkout=?");
+        defer _ = sql.sqlite3_finalize(q);
+        try sqlite.bindAll(q, .{ checkout.id, key });
+        if (!try sqlite.step(q)) return;
+        break :blk sql.sqlite3_column_int64(q, 0);
+    };
+    try sqlite.Partition.set(handle, checkout.arena, number);
+    try sqlite.exec(handle,
+        \\DROP VIEW subjects;
+        \\DROP TABLE vocabulary; DROP TABLE spelling; DROP TABLE docs;
+        \\DROP TABLE records; DROP TABLE content; DROP TABLE generation;
+        \\DROP TABLE conditions; DROP TABLE metrics; DROP TABLE plans; DROP TABLE properties;
+        \\DROP TABLE sections; DROP TABLE files; DROP TABLE tags; DROP TABLE links;
+    );
+    for ([_][:0]const u8{ "DELETE FROM rankings WHERE partition=?", "DELETE FROM partitions WHERE number=?" }) |text| {
+        const q = try sqlite.prepare(handle, text);
+        defer _ = sql.sqlite3_finalize(q);
+        try sqlite.run(q, .{number});
+    }
+    try sqlite.exec(handle, "COMMIT");
+}

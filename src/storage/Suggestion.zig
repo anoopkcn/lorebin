@@ -37,6 +37,8 @@ local_tags: []const Str = &.{},
 evidence: ?[]const Evidence = null,
 request: ?Str = null,
 outcome: ?Str = null,
+edit_target: ?Str = null,
+edit_base: ?Str = null,
 
 const Evidence = struct { project: Str, section: Str, text: Str, event: Event };
 pub const open_request =
@@ -52,7 +54,7 @@ const either_box = "(sender = ?1 OR recipient = ?1)";
 const active = "status IN ('pending','accepting')";
 
 fn select(r: Registry, mode: enum { summary, full, reservation }, where: Str) !*sql.sqlite3_stmt {
-    const query = try r.arena.printSentinel("SELECT " ++ fields ++ ", {s}, sender_name{s}" ++ from ++ " WHERE {s}", .{
+    const query = try r.arena.printSentinel("SELECT " ++ fields ++ ", {s}, sender_name, edit_target, edit_base{s}" ++ from ++ " WHERE {s}", .{
         if (mode == .summary) "NULL" else "body",
         if (mode == .reservation) ", checkout, merge_revision, source_is_origin" else "",
         where,
@@ -102,6 +104,8 @@ fn read(r: Registry, stmt: *sql.sqlite3_stmt) !Suggestion {
         .request = try sqlite.copyOptionalColumn(arena, stmt, 12),
         .body = try sqlite.copyOptionalColumn(arena, stmt, 13),
         .sender_name = try sqlite.copyOptionalColumn(arena, stmt, 14),
+        .edit_target = try sqlite.copyOptionalColumn(arena, stmt, 15),
+        .edit_base = try sqlite.copyOptionalColumn(arena, stmt, 16),
     };
 }
 
@@ -431,6 +435,7 @@ pub fn content(s: Suggestion) Content {
 
 pub fn checkEditable(s: Suggestion) !void {
     if (!s.state.isLocal()) return error.ExternalSuggestion;
+    if (s.edit_target != null) return error.InvalidInput;
     if (s.state.status != .pending) return error.NotPending;
 }
 
@@ -526,6 +531,7 @@ pub const Preview = struct {
 };
 
 pub fn preview(s: Suggestion, r: Registry, p: Project, record: Record) !Preview {
+    if (s.edit_target != null) return error.InvalidInput;
     return try s.previewIfMissing(r, p, record) orelse error.SuggestionConflict;
 }
 
@@ -577,6 +583,7 @@ pub fn digest(suggestion: Suggestion, arena: mem.Allocator) !Str {
     const parts = [_]Str{
         suggestion.state.sender, suggestion.state.recipient, suggestion.source orelse "", @tagName(suggestion.type), suggestion.title, suggestion.body.?, suggestion.properties,
     };
+    if (suggestion.edit_target) |target| return Record.revision(arena, try mem.join(arena, "\x00", &.{ suggestion.state.sender, target, suggestion.edit_base orelse return error.InvalidInput, suggestion.body.? }));
     return Record.revision(arena, try mem.join(arena, "\x00", if (suggestion.properties.len == 0) parts[0..6] else &parts));
 }
 
@@ -609,8 +616,8 @@ pub fn send(r: Registry, p: Project, suggestion: Suggestion, resubmit: bool) !Su
     var item = suggestion;
     item.sender_name = (try r.slugs()).forCheckout(item.state.sender, p.path) orelse try Registry.Slugs.checkoutName(r.arena, p.path);
     while (true) {
-        try r.write("INSERT INTO suggestions(id,sender,recipient,source,kind,title,body,fingerprint,properties,sender_name) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING", .{
-            item.id, item.state.sender, item.state.recipient, item.source, @tagName(item.type), item.title, item.body.?, fingerprint, item.properties, item.sender_name,
+        try r.write("INSERT INTO suggestions(id,sender,recipient,source,kind,title,body,fingerprint,properties,sender_name,edit_target,edit_base) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING", .{
+            item.id, item.state.sender, item.state.recipient, item.source, @tagName(item.type), item.title, item.body.?, fingerprint, item.properties, item.sender_name, item.edit_target, item.edit_base,
         });
         if (sql.sqlite3_changes(r.db) != 0) break;
         item.id = try Project.newSuggestionId(r.arena, r.io);
@@ -678,6 +685,24 @@ fn prepareMerge(s: Suggestion, r: Registry, p: Project, expected: Str, actor: ?S
     const text = try mem.concat(p.arena, u8, &.{ record.text, plan.text });
     const rec = try Record.parse(p.arena, record.summary.id, text, null);
     return .{ .append = .{ .record = try s.recordAcceptance(p, rec, actor, true), .base = record.recordRevision() } };
+}
+
+fn prepareDraftEdit(s: Suggestion, p: Project, actor: ?Str) !Writer.Reservation {
+    const target = s.edit_target.?;
+    const prior = try p.read(target);
+    for (prior.actions) |action| {
+        if (mem.eql(u8, action.get("suggestion") orelse "", s.id)) return .{ .acknowledge = prior.recordRevision() };
+    }
+    if (s.state.status == .accepted or !mem.eql(u8, prior.summary.revision, s.edit_base orelse "")) return error.StaleRevision;
+    const proposed = try Record.parse(p.arena, target, s.body.?, null);
+    if (proposed.summary.type != s.type) return error.SuggestionType;
+    const prepared = try @import("Records.zig").prepare(p, actor orelse "local", prior, proposed, null);
+    if (prepared.actions.len <= prior.actions.len) return error.InvalidInput;
+    var action = prepared.actions[prepared.actions.len - 1];
+    try action.put(p.arena, "suggestion", s.id);
+    const accepted = try proposed.withAction(p.arena, action);
+    try p.validateLinks(accepted);
+    return .{ .append = .{ .record = accepted, .base = prior.recordRevision() } };
 }
 
 fn prepareCreation(s: Suggestion, publication: Suggestion, project: Project, actor: ?Str) !Writer.Reservation {
@@ -750,13 +775,14 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
             defer _ = sql.sqlite3_finalize(stmt);
             try sqlite.bindAll(stmt, .{ project.id, id });
             if (!try sqlite.step(stmt)) return error.NoSuggestion;
-            if (try sqlite.optionalColumn(stmt, 15)) |key| {
+            if (try sqlite.optionalColumn(stmt, 17)) |key| {
                 if (!Registry.sameCheckout(checkout, key)) return error.WrongCheckout;
             }
-            merge_revision = try sqlite.copyOptionalColumn(r.arena, stmt, 16);
-            source_is_origin = sql.sqlite3_column_int(stmt, 17) != 0;
+            merge_revision = try sqlite.copyOptionalColumn(r.arena, stmt, 18);
+            source_is_origin = sql.sqlite3_column_int(stmt, 19) != 0;
             break :row_blk try read(r, stmt);
         };
+        if (row.edit_target != null and into != null) return error.InvalidInput;
         try row.checkType(options.expected);
         if (options.reviewed) |reviewed| if (!reviewed.same(row.content())) return error.StaleSuggestion;
         if (row.state.status == .pending) source_is_origin = try row.localSourceUnavailable(r, project);
@@ -767,7 +793,7 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
                 try submission.checkAcceptance(state, project);
                 if (row.type == .rule and into == null and options.expected == null) return error.RuleApproval;
                 if (into == null) try project.validateLinks(try submission.asRecord(project));
-                const reserved = if (into) |target| target.id else while (true) {
+                const reserved = if (into) |target| target.id else row.edit_target orelse while (true) {
                     const candidate = try Project.newId(project.arena, project.io);
                     if (!try project.hasRecord(candidate)) break candidate;
                 };
@@ -782,10 +808,16 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
         }
         const target_id = row.state.record_id orelse return error.CorruptIndex;
         if (!Project.isId(target_id)) return error.CorruptIndex;
-        const effect = if (merge_revision) |expected| prepare: {
+        const effect = if (row.edit_target != null or merge_revision != null) prepare: {
+            if (row.edit_target) |target| {
+                if (!mem.eql(u8, target, target_id) or !row.state.isLocal()) return error.SuggestionConflict;
+            }
             if (!try project.hasRecord(target_id)) return error.MissingRecord;
             guard = try project.lockWrite(target_id);
-            break :prepare try row.prepareMerge(r, project, expected, options.actor);
+            break :prepare if (row.edit_target != null)
+                try row.prepareDraftEdit(project, options.actor)
+            else
+                try row.prepareMerge(r, project, merge_revision.?, options.actor);
         } else try row.prepareCreation(submission, project, options.actor);
         try effect.check(writer);
         try sqlite.exec(r.db, "COMMIT");

@@ -368,6 +368,7 @@ const work = [_]Option{
 };
 const creation = body ++ local ++ applicability ++ [_]Option{
     .{ "--draft", "Save privately until submission" },
+    .{ "--publish", "Write directly in a linked worktree" },
     .{ "--slug NAME", "Choose a unique lowercase name" },
     .{ "--inbox", "Submit a suggestion for local approval" },
     .{ "--to PROJECT", "Send a suggestion to a connected project" },
@@ -422,6 +423,8 @@ const project = page("Show this checkout or choose a project action.", "project"
     .{ "--list", "Show registered checkouts, IDs and slugs" },
     .{ "--discover DIR", "Register checkouts below a directory" },
     .{ "--prefer DIR", "Select the checkout for external reads" },
+    .{ "--prune", "Clean up removed linked worktrees" },
+    .{ "--dry-run", "Preview --prune without changing data" },
     .{ "--forget DIR", "Unregister a checkout and preserve its files" },
     .{ "--connections", "List projects connected to this checkout" },
     .{ "--connect PROJECT", "Connect by slug, ID or path such as ./lib" },
@@ -451,6 +454,10 @@ const project = page("Show this checkout or choose a project action.", "project"
     \\Lorebin saves checkout connections, drafts and project settings
     \\in lorebin.sqlite in your user data directory. Search data and
     \\rankings live in index.sqlite. Run 'lorebin sync' to rebuild them.
+    \\
+    \\Run --prune in the primary checkout to recover private drafts and
+    \\discard the index of a removed Git worktree. Preview with --dry-run.
+    \\Deleting a branch leaves any live checkout intact.
     \\
     \\Examples:
     \\  lorebin project --init
@@ -960,10 +967,12 @@ pub fn command(cmd: Command) Page {
             \\memory you save, and use --link for others it relates to. Lorebin
             \\cites the task as a source. Only a note can record a --check.
             \\
-            \\With --draft, a memory stays in this checkout. Find its ID with
-            \\'list --drafts' and publish it with 'add DRAFT'. Add --inbox to send
-            \\a new draft as a suggestion. Publishing a drafted edit updates the
-            \\original record and stops if that record has changed.
+            \\Use --draft to save privately and 'list --drafts' to find the ID.
+            \\'add DRAFT' publishes it. Use 'add DRAFT --inbox' for review.
+            \\In a linked Git worktree, add and edit default to private drafts.
+            \\There, 'add DRAFT' sends it to the shared project inbox. Accept
+            \\it in the primary checkout. A changed target blocks an edit.
+            \\Use --publish to write directly. Claim reports are always direct.
             \\
             \\Use --inbox for approval before work can start or knowledge takes
             \\effect. Use --review for approval before a task can finish. With
@@ -1084,6 +1093,7 @@ pub fn command(cmd: Command) Page {
         .edit => sharedPage(&.{.verification}, "Edit a memory, suggestion or draft.", "edit ID", &(labels ++ [_]Option{
             .{ "--link TARGET | --unlink TARGET", "Add or remove a link (repeatable)" },
             .{ "--draft", "Save changes privately" },
+            .{ "--publish", "Apply edits directly in a linked worktree" },
             .{ "--dry-run", "Preview the changes without saving them" },
             .{ "--title TITLE", "Change the title" },
             .{ "--revision HASH", "Reject stale edits" },
@@ -1100,6 +1110,8 @@ pub fn command(cmd: Command) Page {
             \\Use a full ID, unique prefix or slug. With no changes specified,
             \\Lorebin opens VISUAL or EDITOR for records and pending local suggestions.
             \\Keep the original CREATED value when editing a record.
+            \\In a linked Git worktree, edits to records default to drafts.
+            \\Send one for review with 'add DRAFT' or edit directly with --publish.
             \\
             \\Use --link and --unlink alone or with other changes to a saved record.
             \\See 'edit --link --help' for verbs, citations and link properties.

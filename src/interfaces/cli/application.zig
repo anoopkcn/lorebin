@@ -251,6 +251,14 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     }
     const cmd = args.topic;
     if (cmd == .doctor) try init.environ_map.put("LOREBIN_READ_ONLY", "1");
+    if (cmd == .add or cmd == .edit) draft: {
+        for ([_]Str{ "--publish", "--dry-run", "--draft", "--claim", "--inbox", "--to" }) |flag| {
+            if (args.flagIndex(flag) != null) break :draft;
+        }
+        const candidate = try checkout.openUnchecked(init, root, false);
+        defer candidate.close();
+        args.implicit_draft = try candidate.isLinkedWorktree();
+    }
     if (try arguments.access.check(init.environ_map, args.*)) |op| try args.identify(init, op);
     switch (cmd) {
         .skill => return skill.run(init, args, root, out),

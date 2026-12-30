@@ -2835,7 +2835,7 @@ mkdir similar-worktrees
     "$bin" --root a recall --similar Completed --file src/wire --limit 1 --json | jq -e '
         .result[0] | .title == "Cobalt relay" and .reasons == ["file src/wire"]
         and (.revisions | map(.status) == ["OPEN","CLOSED"] and all(.reasons | length == 1))' >/dev/null
-    unrelated=$("$bin" --root b add "Unrelated" --file src/cache)
+    unrelated=$("$bin" --root b add "Unrelated" --file src/cache --publish)
     "$bin" --root b recall --similar --id "$unrelated" --json | jq -e --arg id "$accepted" '
         .result | length == 1 and .[0].id == $id and .[0].reasons == ["file src/cache"]' >/dev/null
     git clone -q a fork

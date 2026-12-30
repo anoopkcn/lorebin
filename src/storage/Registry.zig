@@ -222,6 +222,11 @@ fn register(r: Registry, id: Str, key: Str, path: Str) !void {
         \\ON CONFLICT(stamp) DO UPDATE SET id = excluded.id, path = excluded.path
         \\WHERE id != excluded.id OR path != excluded.path
     , .{ id, key, path });
+    if (sql.sqlite3_changes(r.db) != 0) {
+        if (try Project.Worktree.detect(r.arena, r.io, path)) |wt| {
+            try r.write("INSERT OR REPLACE INTO worktrees VALUES(?,?,?)", .{ key, wt.admin, wt.primary });
+        } else try r.write("DELETE FROM worktrees WHERE stamp=?", .{key});
+    }
     const old = previous orelse return;
     try r.write("UPDATE preferences SET stamp = ?2 WHERE stamp = ?1", .{ old, key });
     try r.write("UPDATE OR IGNORE connections SET stamp = ?2 WHERE stamp = ?1", .{ old, key });
@@ -774,5 +779,71 @@ pub fn forProject(p: Project) !Registry {
     if (p.readOnly()) return error.ReadOnly;
     const file = try p.checkout().database("lorebin", true);
     const r = try openWritable(p.arena, p.io, file, p, try stamp(p));
+    if (p.access == null or !p.access.?.environment.contains("LOREBIN_ALLOW_WRITES")) {
+        _ = r.prune(p, false) catch |err| {
+            diagnostic(.plain, "Could not clean up removed worktrees ({t}). Run 'lorebin project --prune' to retry.", .{err});
+        };
+    }
     return r;
+}
+
+fn gone(io: Io, path: Str) bool {
+    _ = Dir.cwd().statFile(io, path, .{ .follow_symlinks = false }) catch |err| return err == error.FileNotFound;
+    return false;
+}
+
+pub const Removed = struct { id: Str, path: Str, drafts: i64 };
+
+pub fn prune(r: Registry, primary: Project, preview: bool) ![]const Removed {
+    if (!preview and primary.readOnly()) return error.ReadOnly;
+    const owner = try primary.checkout().storageKey();
+    if (!preview) {
+        const exists = try sqlite.prepare(r.db, "SELECT 1 FROM worktrees WHERE primary_path=? LIMIT 1");
+        defer _ = sql.sqlite3_finalize(exists);
+        try sqlite.bind(exists, 1, primary.path);
+        if (!try sqlite.step(exists)) return &.{};
+    }
+    const git = try Dir.path.join(r.arena, &.{ primary.path, ".git" });
+    const stat = Dir.cwd().statFile(r.io, git, .{ .follow_symlinks = false }) catch return &.{};
+    if (stat.kind != .directory) return &.{};
+    if (!preview) try sqlite.exec(r.db, "BEGIN IMMEDIATE");
+    errdefer if (!preview) sqlite.exec(r.db, "ROLLBACK") catch {};
+    var removed: std.ArrayList(Removed) = .empty;
+    const rows = try sqlite.prepare(r.db,
+        \\SELECT c.stamp,c.path,w.admin FROM checkouts c JOIN worktrees w USING(stamp)
+        \\WHERE c.id=? AND w.primary_path=? AND NOT EXISTS(SELECT 1 FROM preferences WHERE stamp=c.stamp)
+        \\AND NOT EXISTS(SELECT 1 FROM suggestions WHERE checkout=c.stamp AND status='accepting')
+        \\ORDER BY c.path
+    );
+    defer _ = sql.sqlite3_finalize(rows);
+    try sqlite.bindAll(rows, .{ primary.id, primary.path });
+    var stamps: std.ArrayList(Str) = .empty;
+    while (try sqlite.step(rows)) {
+        const path = try sqlite.copyColumn(r.arena, rows, 1);
+        const admin = try sqlite.column(rows, 2);
+        if (!gone(r.io, path) or !gone(r.io, admin)) continue;
+        const stored = try sqlite.copyColumn(r.arena, rows, 0);
+        const key = @import("Checkout.zig").owner(stored);
+        if (mem.eql(u8, key, owner)) continue;
+        const check = try sqlite.prepare(r.db,
+            \\SELECT count(*) FROM state_drafts WHERE owner=?1
+            \\HAVING NOT EXISTS (SELECT 1 FROM state_intent WHERE owner=?1)
+            \\AND NOT EXISTS (SELECT 1 FROM state_settings WHERE owner=?1 AND key IN ('url','hosted'))
+        );
+        defer _ = sql.sqlite3_finalize(check);
+        try sqlite.bind(check, 1, key);
+        if (!try sqlite.step(check)) continue;
+        try removed.append(r.arena, .{ .id = primary.id, .path = path, .drafts = sql.sqlite3_column_int64(check, 0) });
+        try stamps.append(r.arena, stored);
+    }
+    if (!preview) {
+        for (stamps.items) |stored| {
+            const key = @import("Checkout.zig").owner(stored);
+            try @import("../search/snapshot.zig").prune(primary.checkout(), key);
+            try @import("State.zig").retire(r, key, owner);
+            try r.write("DELETE FROM checkouts WHERE stamp=?", .{stored});
+        }
+        try sqlite.exec(r.db, "COMMIT");
+    }
+    return removed.items;
 }
