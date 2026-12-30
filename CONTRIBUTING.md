@@ -97,6 +97,8 @@ For low-level index access, pass `project.checkout()` before the path and mode t
 
 Call `Registry.prune(primary, true)` to preview removed worktrees. It returns their project IDs, paths and draft counts. Passing `false` also transfers drafts and saved revisions to the primary checkout and deletes the retired worktree's queue, connections and index. Cleanup skips preferred checkouts, shared queues and pending writes.
 
+Call `Registry.setSlug(id, name)` to name all local checkouts of a project. Pass `null` to restore the default. An invalid name returns `InvalidInput` and a name used by another project returns `Ambiguous`.
+
 Pass a typed `lorebin.commands.Action` and an optional request ID to `queue.execute`. Repeating a write with the same actor, ID and payload returns the original receipt. Changing the payload returns `KeyReused`. Keep the original command, including its revision and any verification data, until you have the receipt.
 
 The CLI lists supported operations in `lorebin help COMMAND --json` under `.result.retryable_operations`. For a keyed direct add, edit, removal or finish, it saves the prepared command in `lorebin.sqlite` for that checkout before dispatch. That data can include record text and file observations. Supply the same arguments and standard input in the same checkout as the same actor. A changed input under a saved key returns `KeyReused`. A host restore retires old receipt keys. If an offline error reports `.error.retryable` as false, inspect the current state before writing again.

@@ -423,6 +423,8 @@ const project = page("Show this checkout or choose a project action.", "project"
     .{ "--list", "Show registered checkouts, IDs and slugs" },
     .{ "--discover DIR", "Register checkouts below a directory" },
     .{ "--prefer DIR", "Select the checkout for external reads" },
+    .{ "--slug NAME", "Give this project a local name across checkouts" },
+    .{ "--remove-slug", "Use the folder name again" },
     .{ "--prune", "Clean up removed linked worktrees" },
     .{ "--dry-run", "Preview --prune without changing data" },
     .{ "--forget DIR", "Unregister a checkout and preserve its files" },
@@ -451,6 +453,7 @@ const project = page("Show this checkout or choose a project action.", "project"
     \\and what it provides.
     \\
     \\Commit .lorebin/id so checkouts share an identity and local inbox.
+    \\Use --slug to choose a local name that survives folder moves.
     \\Lorebin saves checkout connections, drafts and project settings
     \\in lorebin.sqlite in your user data directory. Search data and
     \\rankings live in index.sqlite. Run 'lorebin sync' to rebuild them.

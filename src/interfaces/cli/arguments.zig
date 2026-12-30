@@ -17,7 +17,7 @@ pub const commands = struct {
     pub const Show = enum { item, history, references, evidence, trace };
     pub const Suggestion = enum { list, history, review, request, reply, accept, dismiss, withdraw, process };
     pub const Draft = enum { list, edit, submit, discard };
-    pub const Project = enum { show, init, status, list, join, leave, connections, connect, disconnect, scope, discover, prefer, forget, prune, fork };
+    pub const Project = enum { show, init, status, list, join, leave, connections, connect, disconnect, scope, discover, prefer, forget, slug, @"remove-slug", prune, fork };
     pub const Policy = enum { show, set, grant, revoke };
 
     pub const Command = union(enum) {
@@ -205,6 +205,8 @@ pub const access = struct {
         @"project.discover",
         @"project.prefer",
         @"project.forget",
+        @"project.slug",
+        @"project.remove-slug",
         @"project.prune",
         @"project.fork",
         @"policy.set",

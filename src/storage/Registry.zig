@@ -436,25 +436,44 @@ pub const Slugs = struct {
 
 pub fn slugs(r: Registry) !Slugs {
     var names: Slugs = .{};
+    var aliases: std.StringHashMapUnmanaged(Str) = .empty;
+    const custom = try sqlite.prepare(r.db, "SELECT id,slug FROM project_names");
+    defer _ = sql.sqlite3_finalize(custom);
+    while (try sqlite.step(custom)) {
+        const id = try sqlite.copyColumn(r.arena, custom, 0);
+        const slug = try sqlite.copyColumn(r.arena, custom, 1);
+        try aliases.put(r.arena, id, slug);
+        try names.claim(r.arena, slug, id);
+    }
     const stmt = try sqlite.prepare(r.db, "SELECT id, path FROM checkouts ORDER BY path, id");
     defer _ = sql.sqlite3_finalize(stmt);
     while (try sqlite.step(stmt)) {
         const id = try sqlite.copyColumn(r.arena, stmt, 0);
         const path = try sqlite.copyColumn(r.arena, stmt, 1);
+        if (aliases.get(id)) |slug| {
+            try names.paths.put(r.arena, path, slug);
+            continue;
+        }
         const name = try Slugs.checkoutName(r.arena, path) orelse continue;
-        try names.claim(r.arena, name, id);
+        if (names.owners.get(name)) |owner| {
+            if (owner == null or !aliases.contains(owner.?)) try names.claim(r.arena, name, id);
+        } else try names.claim(r.arena, name, id);
         try names.entries.append(r.arena, .{ .id = id, .path = path, .short = name });
     }
     for (names.entries.items) |entry| {
         try names.paths.put(r.arena, entry.path, entry.short);
-        if (names.owners.get(entry.short).? != null) continue;
+        if (mem.eql(u8, names.owners.get(entry.short).? orelse "", entry.id)) continue;
         const parent = Dir.path.dirname(entry.path) orelse continue;
         const prefix = try Slugs.normalize(r.arena, Dir.path.basename(parent));
         if (prefix.len == 0) continue;
         const name = try r.arena.print("{s}-{s}", .{ prefix, entry.short });
         if (Record.validSlug(name)) try names.paths.put(r.arena, entry.path, name);
     }
-    for (names.entries.items) |entry| try names.claim(r.arena, names.paths.get(entry.path).?, entry.id);
+    for (names.entries.items) |entry| {
+        const slug = names.paths.get(entry.path).?;
+        if (names.owners.get(slug)) |owner| if (owner != null and aliases.contains(owner.?)) continue;
+        try names.claim(r.arena, slug, entry.id);
+    }
     return names;
 }
 
@@ -785,6 +804,22 @@ pub fn forProject(p: Project) !Registry {
         };
     }
     return r;
+}
+
+pub fn setSlug(r: Registry, id: Str, name: ?Str) !void {
+    const slug = name orelse return r.write("DELETE FROM project_names WHERE id=?", .{id});
+    if (!Record.validSlug(slug)) return error.InvalidInput;
+    try sqlite.exec(r.db, "BEGIN IMMEDIATE");
+    errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
+    const names = try r.slugs();
+    if (names.owners.get(slug)) |owner| {
+        if (owner == null or !mem.eql(u8, owner.?, id)) {
+            diagnostic(.red, "Project slug '{s}' is already in use.", .{slug});
+            return error.Ambiguous;
+        }
+    }
+    try r.write("INSERT INTO project_names VALUES (?,?) ON CONFLICT(id) DO UPDATE SET slug=excluded.slug", .{ id, slug });
+    try sqlite.exec(r.db, "COMMIT");
 }
 
 fn gone(io: Io, path: Str) bool {

@@ -122,6 +122,18 @@ pub fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
         }
         return;
     }
+    if (action == .slug or action == .@"remove-slug") {
+        const slug = if (action == .slug) try args.one() else blk: {
+            try args.done();
+            break :blk null;
+        };
+        const project = try checkout.open(init, root, false);
+        defer project.close();
+        const registry = try checkout.registry(init, project, true);
+        defer registry.close();
+        try registry.setSlug(project.id, slug);
+        return out.projectInfo(project, registry);
+    }
     if (root != null) return error.InvalidInput;
     switch (action) {
         .prefer => {
