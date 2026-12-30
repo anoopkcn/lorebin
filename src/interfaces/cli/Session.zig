@@ -186,10 +186,7 @@ pub fn sessionItemId(c: Session, ref: Str, partial: bool) !?Str {
 }
 
 pub fn workOwner(start: std.process.Init, project: Project, id: Str) !?Str {
-    _ = project.meta.statFile(project.io, "state/lorebin.sqlite", .{ .follow_symlinks = false }) catch |err| switch (err) {
-        error.FileNotFound => return null,
-        else => return err,
-    };
+    if (try Registry.read(project)) |reg| reg.close() else return null;
     const c = try Session.open(start, project, null, null);
     defer c.close();
     if (try c.state.setting("url") == null) return c.state.workOwner(id);

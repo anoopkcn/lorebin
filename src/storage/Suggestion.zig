@@ -796,7 +796,10 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
         try local.exec("BEGIN IMMEDIATE");
         errdefer local.rollback();
         var reply = staged: {
-            errdefer if (effect == .append and s.state.status == .pending) r.write("UPDATE suggestions SET status = 'pending', record_id = NULL, checkout = NULL, merge_revision = NULL WHERE id = ?", .{id}) catch {};
+            errdefer if (effect == .append and s.state.status == .pending) {
+                local.rollback();
+                r.write("UPDATE suggestions SET status = 'pending', record_id = NULL, checkout = NULL, merge_revision = NULL WHERE id = ?", .{id}) catch {};
+            };
             try publication.checkAcceptance(state, project);
             break :staged try writer.stageReserved(effect);
         };
@@ -837,16 +840,17 @@ fn setTestAcceptance(p: Project, mode: State.Acceptance) !void {
 fn interruptBeforeWrite(r: Registry, p: Project, id: Str, target: ?Target) !void {
     const state = try State.open(p);
     defer state.close();
-    try r.write("ATTACH DATABASE ? AS project_state", .{mem.span(sql.sqlite3_db_filename(state.db, "main"))});
+    try sqlite.exec(r.db, "CREATE TEMP TABLE current_owner(key TEXT)");
+    try r.write("INSERT INTO current_owner VALUES(?)", .{try p.checkout().storageKey()});
     try sqlite.exec(r.db,
         \\CREATE TEMP TRIGGER stop_before_write AFTER UPDATE OF status ON suggestions WHEN new.status = 'accepting'
-        \\BEGIN INSERT OR REPLACE INTO settings VALUES ('acceptance','disabled'); END;
+        \\BEGIN INSERT OR REPLACE INTO state_settings VALUES ((SELECT key FROM current_owner),'acceptance','disabled'); END;
         \\CREATE TRIGGER stop_cleanup BEFORE UPDATE OF status ON suggestions
         \\WHEN old.merge_revision IS NOT NULL AND new.status = 'pending'
         \\BEGIN SELECT RAISE(ABORT, 'interrupted before releasing the reservation'); END;
     );
     try std.testing.expectError(error.AcceptanceDisabled, accept(r, state, id, .{ .into = target }));
-    try sqlite.exec(r.db, "DROP TRIGGER stop_before_write; DROP TRIGGER stop_cleanup; DETACH DATABASE project_state");
+    try sqlite.exec(r.db, "DROP TRIGGER stop_before_write; DROP TRIGGER stop_cleanup; DROP TABLE current_owner");
     try state.set("acceptance", "manual");
 }
 
@@ -860,7 +864,7 @@ fn interruptAfterWrite(r: Registry, p: Project, id: Str, target: ?Target) !void 
 }
 
 fn openTestInbox(p: Project) !Registry {
-    const path = try p.arena.printSentinel("{s}/registry.sqlite", .{p.path}, 0);
+    const path = try p.checkout().database("lorebin", true);
     return Registry.openWritable(p.arena, p.io, path, p, try Registry.stamp(p));
 }
 
@@ -884,7 +888,7 @@ test "a pending suggestion survives a registry reopen and interrupted acceptance
     defer tmp.close();
     const io = p.io;
     const arena = p.arena;
-    const file = try arena.printSentinel("{s}/registry.sqlite", .{p.path}, 0);
+    const file = try p.checkout().database("lorebin", true);
     const id = "s-000000000001";
     {
         const old = try Registry.openWritable(arena, io, file, p, try Registry.stamp(p));

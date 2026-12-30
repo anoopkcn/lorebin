@@ -26,13 +26,18 @@ pub const Checkout = struct {
     preferred: ?bool = null,
 };
 
-const schema_version: c_int = 9;
-const schema = std.fmt.comptimePrint(
+const schema_version: c_int = 10;
+const schema = @import("State.zig").schema ++ std.fmt.comptimePrint(
     \\CREATE TABLE IF NOT EXISTS checkouts (
     \\  id TEXT, stamp TEXT PRIMARY KEY, path TEXT
     \\);
     \\CREATE INDEX IF NOT EXISTS checkouts_id ON checkouts(id);
     \\CREATE INDEX IF NOT EXISTS checkouts_path ON checkouts(path);
+    \\CREATE TABLE IF NOT EXISTS connections (
+    \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, source TEXT, target TEXT, uses TEXT, PRIMARY KEY (stamp, source, target)
+    \\);
+    \\CREATE TABLE IF NOT EXISTS project_names (id TEXT PRIMARY KEY, slug TEXT UNIQUE NOT NULL);
+    \\CREATE TABLE IF NOT EXISTS worktrees (stamp TEXT PRIMARY KEY REFERENCES checkouts ON DELETE CASCADE, admin TEXT, primary_path TEXT);
     \\CREATE TABLE IF NOT EXISTS preferences (
     \\  id TEXT PRIMARY KEY, stamp TEXT REFERENCES checkouts ON DELETE CASCADE
     \\);
@@ -46,7 +51,7 @@ const schema = std.fmt.comptimePrint(
     \\  kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, fingerprint TEXT NOT NULL,
     \\  status TEXT NOT NULL DEFAULT 'pending', reason TEXT, record_id TEXT, checkout TEXT,
     \\  properties TEXT NOT NULL DEFAULT '', merge_revision TEXT,
-    \\  sender_name TEXT, source_is_origin INTEGER NOT NULL DEFAULT 0
+    \\  sender_name TEXT, source_is_origin INTEGER NOT NULL DEFAULT 0, edit_target TEXT, edit_base TEXT
     \\);
     \\CREATE INDEX IF NOT EXISTS suggestions_sender ON suggestions(sender);
     \\CREATE INDEX IF NOT EXISTS suggestions_recipient ON suggestions(recipient);
@@ -84,23 +89,17 @@ pub fn open(init: std.process.Init, current: ?Project, writable: bool, access: ?
 fn connect(init: std.process.Init, current: ?Project, writable: bool) !Registry {
     const arena = init.arena.allocator();
     const env = init.environ_map;
-    const data = env.get("XDG_DATA_HOME") orelse "";
-    const base = if (Dir.path.isAbsolute(data)) data else if (builtin.os.tag == .windows)
-        env.get("LOCALAPPDATA") orelse return error.MissingHome
-    else
-        try Dir.path.join(arena, &.{ env.get("HOME") orelse return error.MissingHome, ".local/share" });
-    if (!Dir.path.isAbsolute(base)) return error.MissingHome;
-    const path = try Dir.path.join(arena, &.{ base, "lorebin" });
+    const path = try @import("Checkout.zig").dataPath(arena, env);
     if (Project.readOnlyEnv(env) or env.contains("LOREBIN_OBSERVE") or (current != null and current.?.readOnly())) {
         if (writable) return error.ReadOnly;
-        const file = try arena.printSentinel("{s}/registry.sqlite", .{path}, 0);
+        const file = try arena.printSentinel("{s}/lorebin.sqlite", .{path}, 0);
         var db: ?*sql.sqlite3 = null;
         errdefer _ = sql.sqlite3_close(db);
         if (Dir.cwd().statFile(init.io, file, .{ .follow_symlinks = false })) |_| {
             var actual: [Dir.max_path_bytes]u8 = undefined;
-            const base_dir = try Dir.cwd().openDir(init.io, path, .{});
+            const base_dir = try @import("Checkout.zig").openDirectory(init.io, path, false);
             defer base_dir.close(init.io);
-            const absolute = try arena.printSentinel("{s}/registry.sqlite", .{actual[0..try base_dir.realPath(init.io, &actual)]}, 0);
+            const absolute = try arena.printSentinel("{s}/lorebin.sqlite", .{actual[0..try base_dir.realPath(init.io, &actual)]}, 0);
             if (!try sqlite.open(&db, absolute, .read_only)) return error.IndexFailed;
             if (try sqlite.userVersion(db.?) != schema_version) return error.UnsupportedRegistryVersion;
         } else |err| {
@@ -110,10 +109,10 @@ fn connect(init: std.process.Init, current: ?Project, writable: bool) !Registry 
         return .{ .arena = arena, .io = init.io, .db = db.? };
     }
     const key = if (current) |p| try stamp(p) else null;
-    const dir = try Dir.cwd().createDirPathOpen(init.io, path, .{});
+    const dir = try @import("Checkout.zig").openDirectory(init.io, path, true);
     defer dir.close(init.io);
     var buffer: [Dir.max_path_bytes]u8 = undefined;
-    const file = try arena.printSentinel("{s}/registry.sqlite", .{buffer[0..try dir.realPath(init.io, &buffer)]}, 0);
+    const file = try arena.printSentinel("{s}/lorebin.sqlite", .{buffer[0..try dir.realPath(init.io, &buffer)]}, 0);
 
     var ro: ?*sql.sqlite3 = null;
     errdefer _ = sql.sqlite3_close(ro);
@@ -136,9 +135,6 @@ fn connect(init: std.process.Init, current: ?Project, writable: bool) !Registry 
 }
 
 fn isCurrent(db: *sql.sqlite3, p: Project, key: Str) !bool {
-    try sqlite.exec(db, "BEGIN");
-    defer sqlite.exec(db, "COMMIT") catch {};
-    if (try needsConnectionMove(db, p.id, key)) return false;
     const stmt = try sqlite.prepare(db, "SELECT 1 FROM checkouts WHERE stamp = ? AND id = ? AND path = ?");
     defer _ = sql.sqlite3_finalize(stmt);
     try sqlite.bindAll(stmt, .{ key, p.id, p.path });
@@ -166,16 +162,12 @@ pub fn openWritable(arena: mem.Allocator, io: Io, file: [:0]const u8, current: ?
     };
     try sqlite.exec(db.?, "PRAGMA foreign_keys = ON;");
     const r: Registry = .{ .arena = arena, .io = io, .db = db.? };
-    if (try sqlite.userVersion(db.?) != schema_version or key != null) {
+    if (try sqlite.userVersion(db.?) != schema_version or (key != null and !try isCurrent(db.?, current.?, key.?))) {
         try sqlite.exec(db.?, "BEGIN IMMEDIATE;");
         const ver = try sqlite.userVersion(db.?);
         if (ver != schema_version) try r.initialize(ver);
         if (key) |k| {
             try r.register(current.?.id, k, current.?.path);
-            moveConnections(r, current.?, k) catch |err| switch (err) {
-                error.OutOfMemory => return err,
-                else => diagnostic(.plain, "Could not move the connections of {s} into .lorebin/connections: {t}", .{ current.?.path, err }),
-            };
         }
         try sqlite.exec(db.?, "COMMIT;");
     }
@@ -209,48 +201,6 @@ pub fn usedBy(r: Registry, peer: Str, project: Str) !?Str {
     return ((try Connections.loadPeer(p)).find(project) orelse return null).uses;
 }
 
-fn hasLegacyConnections(db: *sql.sqlite3) !bool {
-    const stmt = try sqlite.prepare(db, "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'connections'");
-    defer _ = sql.sqlite3_finalize(stmt);
-    return sqlite.step(stmt);
-}
-
-fn needsConnectionMove(db: *sql.sqlite3, project: Str, key: Str) !bool {
-    if (!try hasLegacyConnections(db)) return false;
-    const stmt = try sqlite.prepare(db, "SELECT 1 FROM connections WHERE source = ? AND stamp = ?");
-    defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.bindAll(stmt, .{ project, key });
-    return sqlite.step(stmt);
-}
-
-fn moveConnections(r: Registry, p: Project, key: Str) !void {
-    if (!try needsConnectionMove(r.db, p.id, key)) return;
-    const current = try Connections.load(p);
-    var entries: std.ArrayList(Connections.Entry) = .empty;
-    try entries.appendSlice(p.arena, current.enabled);
-    var stamps: std.StringArrayHashMapUnmanaged(void) = .empty;
-    {
-        const stmt = try sqlite.prepare(r.db, "SELECT stamp, target FROM connections WHERE source = ?");
-        defer _ = sql.sqlite3_finalize(stmt);
-        try sqlite.bind(stmt, 1, p.id);
-        while (try sqlite.step(stmt)) {
-            const saved_key = try sqlite.copyColumn(p.arena, stmt, 0);
-            if (!sameCheckout(saved_key, key)) continue;
-            try stamps.put(p.arena, saved_key, {});
-            const target = try sqlite.copyColumn(p.arena, stmt, 1);
-            if (mem.eql(u8, saved_key, key) and current.find(target) == null) try entries.append(p.arena, .{ .project = target });
-        }
-    }
-    try current.save(p, entries.items);
-    for (stamps.keys()) |saved_key| try r.write("DELETE FROM connections WHERE source = ? AND stamp = ?", .{ p.id, saved_key });
-    const empty = empty: {
-        const stmt = try sqlite.prepare(r.db, "SELECT 1 FROM connections LIMIT 1");
-        defer _ = sql.sqlite3_finalize(stmt);
-        break :empty !try sqlite.step(stmt);
-    };
-    if (empty) try sqlite.exec(r.db, "DROP TABLE connections");
-}
-
 pub const sameCheckout = @import("Checkout.zig").sameCheckout;
 
 fn renumbered(r: Registry, id: Str, key: Str, path: Str) !?Str {
@@ -274,7 +224,7 @@ fn register(r: Registry, id: Str, key: Str, path: Str) !void {
     , .{ id, key, path });
     const old = previous orelse return;
     try r.write("UPDATE preferences SET stamp = ?2 WHERE stamp = ?1", .{ old, key });
-    if (try hasLegacyConnections(r.db)) try r.write("UPDATE OR IGNORE connections SET stamp = ?2 WHERE stamp = ?1", .{ old, key });
+    try r.write("UPDATE OR IGNORE connections SET stamp = ?2 WHERE stamp = ?1", .{ old, key });
     try r.write("UPDATE OR IGNORE search_scope SET stamp = ?2 WHERE stamp = ?1", .{ old, key });
     try r.write("DELETE FROM checkouts WHERE stamp = ?", .{old});
 }
@@ -771,13 +721,12 @@ test "a renumbered volume keeps a checkout's connections, preference and scope" 
         else => return error.SkipZigTest,
     };
     try testing.expect(sameCheckout(old, current) and !sameCheckout(old, try stamp(peer)));
-    const file = try here.arena.printSentinel("{s}/registry.sqlite", .{here.path}, 0);
+    const file = try here.checkout().database("lorebin", true);
     {
         const r = try openWritable(here.arena, here.io, file, null, null);
         defer r.close();
         try r.register(here.id, old, here.path);
-        try sqlite.exec(r.db, "CREATE TABLE connections (stamp TEXT REFERENCES checkouts ON DELETE CASCADE, source TEXT, target TEXT, PRIMARY KEY (stamp, source, target))");
-        try r.write("INSERT INTO connections VALUES (?, ?, ?)", .{ old, here.id, peer.id });
+        try r.write("INSERT INTO connections(stamp,source,target) VALUES (?, ?, ?)", .{ old, here.id, peer.id });
         try r.write("INSERT INTO preferences VALUES (?, ?)", .{ here.id, old });
         try r.write("INSERT INTO search_scope VALUES (?, ?, 'connected')", .{ old, here.id });
         const p = try r.resolve(here.id);
@@ -788,7 +737,6 @@ test "a renumbered volume keeps a checkout's connections, preference and scope" 
     const moved = try Connections.load(here);
     try testing.expectEqual(1, moved.enabled.len);
     try testing.expectEqualStrings(peer.id, moved.enabled[0].project);
-    try testing.expect(!try hasLegacyConnections(r.db));
     try testing.expectEqual(.connected, try r.searchScope(here, null));
     const checkouts = try r.list();
     try testing.expectEqual(1, checkouts.len);
@@ -799,4 +747,32 @@ test "a renumbered volume keeps a checkout's connections, preference and scope" 
     try r.write("DELETE FROM preferences", .{});
     const p = try r.resolve(here.id);
     p.close();
+}
+
+pub fn read(p: Project) !?Registry {
+    const path = p.checkout().database("lorebin", false) catch |err| if (err == error.FileNotFound or err == error.NotDir) return null else return err;
+    var db: ?*sql.sqlite3 = null;
+    errdefer _ = sql.sqlite3_close(db);
+    if (!try sqlite.open(&db, path, .read_only)) {
+        _ = Dir.cwd().statFile(p.io, path, .{ .follow_symlinks = false }) catch |err| {
+            if (err != error.FileNotFound) return err;
+            _ = sql.sqlite3_close(db);
+            return null;
+        };
+        return error.AccessDenied;
+    }
+    const version = try sqlite.userVersion(db.?);
+    if (version == 0 and !try sqlite.hasSchema(db.?)) {
+        _ = sql.sqlite3_close(db);
+        return null;
+    }
+    if (version != schema_version) return error.UnsupportedRegistryVersion;
+    return .{ .arena = p.arena, .io = p.io, .db = db.?, .access = p.access };
+}
+
+pub fn forProject(p: Project) !Registry {
+    if (p.readOnly()) return error.ReadOnly;
+    const file = try p.checkout().database("lorebin", true);
+    const r = try openWritable(p.arena, p.io, file, p, try stamp(p));
+    return r;
 }

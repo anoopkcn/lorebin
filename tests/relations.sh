@@ -47,7 +47,7 @@ mkdir "$tmp/leads"
     "$bin" show "$start" --follow effects --leads "$question" --json | jq -e --arg task "$task" '
         .result.leads | map(.record.id)==[$task]' >/dev/null
     "$bin" show "$start" --follow reasons --leads unrelated --json | jq -e '.result.leads==[]' >/dev/null
-    mv .lorebin/cache "$tmp/leads-cache"
+    mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/leads-cache"
     reasons --read-only --json | cmp - expanded
     test ! -e .lorebin/cache
     "$bin" sync >/dev/null
@@ -171,10 +171,10 @@ mkdir "$tmp/grammar"
     "$bin" show to-fact --trace --relation assumes --json | jq -e '.result.matches|length==2' >/dev/null
     "$bin" show to-fact --trace --depth 0 --json | jq -e '.result.matches|length==1' >/dev/null
     "$bin" show to-fact --trace --limit 2 --json | jq -e '.result.omitted==3' >/dev/null
-    mv .lorebin/cache "$tmp/grammar-cache"
-    : >.lorebin/cache
+    mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/grammar-cache"
+    mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
     "$bin" show to-fact --trace --json | cmp - trace
-    mv .lorebin/cache "$tmp/grammar-blocked"
+    mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/grammar-blocked"
     "$bin" sync >/dev/null
     "$bin" show to-fact --trace --json | cmp - trace
     rev=$("$bin" timeline to-fact --json | jq -r .result.statement)
@@ -456,13 +456,13 @@ jq -e --arg rev "$rev" '.result.matches | length==1 and .[0].links[0].revision==
 "$bin" show repeat --trace --relation based-on --json >impact
 jq -e --arg id "$citation" '.result.matches | all(.record.id!=$id)' impact >/dev/null
 "$bin" show repeat --revision "$rev" --format markdown | grep -Fxq '# Repeat measurement'
-mv .lorebin/cache "$tmp/old-cache"
-: >.lorebin/cache
+mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/old-cache"
+mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
 "$bin" show "$citation" --trace --relation based-on --json | cmp - pinned
 "$bin" show "$citation" --follow reasons --json | cmp - pinned
 "$bin" recall --brief --file src/csv.zig --json | cmp - recalled
 "$bin" show repeat --trace --relation based-on --json | cmp - impact
-mv .lorebin/cache "$tmp/blocked"
+mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/blocked"
 "$bin" sync >/dev/null
 "$bin" recall --broad Original --local --json | cmp - results
 "$bin" show repeat --trace --relation based-on --json | cmp - impact
@@ -509,9 +509,10 @@ mkdir "$tmp/invalid-replacements"
             jq -e --arg id "$latest" '.result | .value==2 and [.sources[].id]==[$id]' >/dev/null
     }
     check_replacements
-    mv .lorebin/cache "$tmp/invalid-replacements-index"
-    : >.lorebin/cache
+    mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/invalid-replacements-index"
+    mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
     check_replacements
+    rmdir "$XDG_DATA_HOME/lorebin/index.sqlite"
 )
 
 mkdir "$tmp/tree"
@@ -547,10 +548,11 @@ TREE
     grep -Fxq "└── $budget [fact]" limited
     grep -Fxq '2 more records.' limited
     "$bin" show "$split" --trace --brief --relation guides | grep -Fxq "└── $budget [fact]"
-    mv .lorebin/cache "$tmp/tree-index"
-    : >.lorebin/cache
+    mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/tree-index"
+    mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
     "$bin" show "$root" --trace --brief | cmp - expected
     "$bin" show "$root" --trace | cmp - details
+    rmdir "$XDG_DATA_HOME/lorebin/index.sqlite"
 )
 
 mkdir "$tmp/sources"
@@ -592,10 +594,11 @@ found "$(ids "$near" "$rule")" "$near" --follow effects
 found "$(ids "$root" "$near" "$claim")" "$root" --trace
 found "$(ids "$root" "$near" "$claim" "$rule")" "$root" --trace --depth 3
 "$bin" show "$root" --trace --depth 3 --json >traced
-mv .lorebin/cache "$tmp/sources-index"
-: >.lorebin/cache
+mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/sources-index"
+mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
 "$bin" show "$root" --trace --depth 3 --json | cmp - traced
 
+rmdir "$XDG_DATA_HOME/lorebin/index.sqlite"
 mkdir "$tmp/assessments"
 cd "$tmp/assessments"
 "$bin" project --init >/dev/null
@@ -612,10 +615,10 @@ found "$(ids "$rule" "$sample")" "$rule" --follow effects --depth 4
 jq -e --arg rule "$rule" --arg note "$sample" '
     .result.matches | length==3 and .[2].depth==2 and .[2].record.id==$note and
     .[2].via=={source:$note,relation:"assesses",target:$rule}' observed >/dev/null
-mv .lorebin/cache "$tmp/assessments-index"
-: >.lorebin/cache
+mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/assessments-index"
+mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
 "$bin" show "$limit" --follow effects --depth 4 --json | cmp - observed
-mv .lorebin/cache "$tmp/assessments-blocked"
+mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/assessments-blocked"
 summary=$("$bin" add 'Printer review' --type note --source "$rule")
 found "$(ids "$rule" "$sample" "$summary")" "$rule" --follow effects
 task=$("$bin" add 'Split the print job' --type task --link "$rule")
@@ -642,16 +645,17 @@ jq -e --arg s "$sample" --arg r "$run" --arg l "$log" --arg rev "$rev" '
 "$bin" show "$root" --follow reasons --depth 4 >tree
 grep -Fq '→ source' tree
 grep -Fq 'Measured sample' tree
-mv .lorebin/cache "$tmp/branches-index"
-: >.lorebin/cache
+mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/branches-index"
+mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
 "$bin" show "$root" --follow reasons --depth 4 --json | cmp - branches
-mv .lorebin/cache "$tmp/branches-blocked"
+mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/branches-blocked"
 "$bin" edit "$log" --title 'Corrected log' >/dev/null
 found "$(ids "$summary" "$sample")" "$summary" --follow reasons
-mv .lorebin/cache "$tmp/updated-index"
-: >.lorebin/cache
+mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/updated-index"
+mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
 found "$(ids "$summary" "$sample")" "$summary" --follow reasons
 
+rmdir "$XDG_DATA_HOME/lorebin/index.sqlite"
 mkdir "$tmp/linked"
 cd "$tmp/linked"
 "$bin" project --init >/dev/null
@@ -692,11 +696,12 @@ jq -e --arg rule "$rule" --arg fact "$fact" --arg note "$note" --arg log "$log" 
     .[3].via.relation=="based-on" and .[4].via.relation=="derived-from"' reasons >/dev/null
 "$bin" show "$fact" --follow effects --brief --limit 2 --json >effects
 jq -e '.result | .omitted==1 and (.matches|length)==2' effects >/dev/null
-mv .lorebin/cache "$tmp/linked-index"
-: >.lorebin/cache
+mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/linked-index"
+mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
 "$bin" show "$rule" --follow reasons --depth 4 --json | cmp - reasons
 "$bin" show "$fact" --follow effects --brief --limit 2 --json | cmp - effects
 
+rmdir "$XDG_DATA_HOME/lorebin/index.sqlite"
 mkdir "$tmp/weak"
 cd "$tmp/weak"
 "$bin" project --init >/dev/null

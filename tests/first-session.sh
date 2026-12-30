@@ -34,7 +34,7 @@ id=$("$bin" add "$title" --slug date-test --file tests/date.zig)
 "$bin" edit date-test --append "Next step" --message "Check whether the time zone test restores the original setting." >/dev/null
 mkdir tests
 printf '%s\n' 'test "time zone" {' '    setTimeZone(.utc);' '}' >tests/date.zig
-git add .lorebin/id .lorebin/.gitignore ".lorebin/records/$id" tests/date.zig
+git add .lorebin/id ".lorebin/records/$id" tests/date.zig
 git commit -qm "$id: Save the date test investigation"
 
 use_home reader

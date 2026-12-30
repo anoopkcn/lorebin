@@ -155,12 +155,12 @@ jq -e --arg w "$work" --arg obs "$obs" --arg f "$finding" --arg c "$constraint" 
 "$bin" edit replay --unlink priority >/dev/null
 "$bin" recall "$subject" --json >before
 "$bin" show priority --trace --depth 4 --json >reasons
-mv .lorebin/cache "$tmp/old-index"
-: >.lorebin/cache
+mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/old-index"
+mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
 "$bin" recall "$subject" --json | cmp - before
 "$bin" resolve "$subject" --context driver=2 --context lane=priority --json | cmp - resolved
 "$bin" show priority --trace --depth 4 --json | cmp - reasons
-mv .lorebin/cache "$tmp/blocked"
+mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/blocked"
 "$bin" sync >/dev/null
 "$bin" recall "$subject" --json | cmp - before
 "$bin" resolve "$subject" --context driver=2 --context lane=priority --json | cmp - resolved

@@ -129,7 +129,7 @@ fn explain(args: *Args, err: anyerror) u8 {
         error.WrongCheckout => return fail(4, "Retry in the checkout where acceptance started."),
         error.SuggestionConflict => return fail(4, "The record conflicts with this suggestion's acceptance. Check the target and suggestion ID."),
         error.MissingProjectId => return fail(2, "Missing .lorebin/id. Restore the project ID or run 'lorebin project --init' to create one."),
-        error.UnsupportedRegistryVersion => return fail(1, "Unsupported project registry version. Keep registry.sqlite and use a compatible Lorebin version."),
+        error.UnsupportedRegistryVersion => return fail(1, "Unsupported project registry version. Keep lorebin.sqlite and use a compatible Lorebin version."),
         error.DoctorProblems, error.RemovalBlocked => 2,
         error.RecordOnly => return fail(2, "Use 'remove' with a local record ID or slug. Select the checkout with --root DIR."),
         error.NoProject => return fail(3, "No Lorebin project found. Run 'lorebin project --init'."),

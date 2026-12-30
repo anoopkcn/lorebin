@@ -419,7 +419,7 @@ test "shared lists use distinct short IDs even when the limit hides a matching p
     _ = try p.createRecord(null, "Run checks", .task, "- SLUG: checks\n");
     const body = try Record.render(p.arena, p.io, "Check the results", .task, "");
     for ([_]Str{ "s-123450000000", "s-123460000000" }) |id| {
-        try s.write("INSERT INTO proposals VALUES(?,'worker',?,'pending',NULL,NULL)", .{ id, body });
+        try s.write("INSERT INTO proposals(id,actor,body,status,record,reason) VALUES(?,'worker',?,'pending',NULL,NULL)", .{ id, body });
     }
     const request: lorebin.Query = .{ .suggestions = .{ .compact = true, .box = .inbox, .limit = 1 } };
     const inbox = (try editor.query(request)).overview.?;

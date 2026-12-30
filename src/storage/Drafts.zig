@@ -57,7 +57,7 @@ pub fn save(s: State, publication: Publication) !Saved {
         .update => |change| .{ .id = id, .base = change.revision.bytes, .target = change.id },
         .suggest, .create => .{ .id = id, .base = null, .target = null },
     };
-    try s.write("INSERT INTO drafts VALUES(?,?,?,?,?)", .{ id, text, saved.base, saved.target, try s.id("submit-") });
+    try s.write("INSERT INTO drafts(id,body,base,target,request) VALUES(?,?,?,?,?)", .{ id, text, saved.base, saved.target, try s.id("submit-") });
     return saved;
 }
 
@@ -113,13 +113,15 @@ pub fn edit(s: State, data: Data, title: ?Str, message: ?Str) !void {
     var rec = data.record;
     if (title) |value| rec = try s.project.revised(rec, &.{.{ .title = value }});
     if (message) |value| rec = try s.project.revised(rec, &.{.{ .append = .{ .section = "Notes", .text = value } }});
+    const before = sql.sqlite3_total_changes64(s.db);
     try s.write("UPDATE drafts SET body=?, request=? WHERE id=? AND request=?", .{ rec.text, try s.id("submit-"), data.item.id, data.request });
-    if (sql.sqlite3_changes(s.db) == 0) return error.StaleRevision;
+    if (sql.sqlite3_total_changes64(s.db) == before) return error.StaleRevision;
 }
 
 pub fn remove(s: State, data: Data) !void {
+    const before = sql.sqlite3_total_changes64(s.db);
     try s.write("DELETE FROM drafts WHERE id=? AND request=?", .{ data.item.id, data.request });
-    if (sql.sqlite3_changes(s.db) == 0) return error.StaleRevision;
+    if (sql.sqlite3_total_changes64(s.db) == before) return error.StaleRevision;
 }
 
 pub const Proposals = @import("Proposals.zig");

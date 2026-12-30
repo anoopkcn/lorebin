@@ -641,7 +641,7 @@ pub const input = struct {
         var argv: std.ArrayList(Str) = .empty;
         while (parts.next()) |arg| try argv.append(arena, arg);
         if (argv.items.len == 0) return error.NoEditor;
-        const cache = try p.meta.createDirPathOpen(p.io, "cache", .{ .open_options = .{ .follow_symlinks = false } });
+        const cache = try p.checkout().directory(true);
         defer cache.close(p.io);
         const name = try arena.print("edit-{s}.md", .{try Project.newId(arena, p.io)});
         const file = try cache.createFile(p.io, name, .{

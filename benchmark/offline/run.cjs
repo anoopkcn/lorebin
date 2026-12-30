@@ -92,7 +92,7 @@ function cost(binaries, sizes) {
           const {stdout} = call(...args)
           return {stdout, ms: performance.now() - begin}
         }
-        fs.rmSync(path.join(dir, '.lorebin/cache'), {recursive: true, force: true})
+        fs.rmSync(path.join(own, 'data/lorebin/index.sqlite'), {force: true})
         const index = time('sync').ms
         const read = item => time('recall', '--local', '--limit', String(limit), '--max-bytes', String(maxBytes), '--', item.question)
         read(questions[0])

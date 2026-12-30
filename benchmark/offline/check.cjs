@@ -95,7 +95,7 @@ function check(binary, home) {
     grade: valid ? {quiet: ['missed', 'review', 'improve'].includes(outcome)} : {caught: outcome !== 'missed'}})
   const attempt = (kind, id, valid, args, indexed = true) => {
     reset()
-    if (!indexed) fs.rmSync(path.join(dir, '.lorebin/cache'), {recursive: true, force: true})
+    if (indexed) read('sync')
     const child = call(...args)
     const outcome = child.status !== 0 ? 'blocked' : /Did you mean/.test(child.stderr) ? 'warned' : inspect() ?? 'missed'
     add(kind, id, valid, outcome)

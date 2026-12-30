@@ -686,7 +686,7 @@ pub const spelling = struct {
 };
 
 fn testWriteIndex(path: [:0]const u8, loader: *Catalog.Loader) !void {
-    const db = try sync.begin(path, .create);
+    const db = try sync.begin(loader.project.checkout(), path, .create);
     defer _ = sql.sqlite3_close(db);
     try sync.apply(db, loader.project.arena, try sync.Changes.detect(db, loader));
     try sqlite.exec(db, "COMMIT");
@@ -707,10 +707,7 @@ test "list states agree with and without the index" {
     const closed = try project.createRecord(null, "Prepare", .task, "");
     _ = try TestProject.completeTask(project, closed);
     for (0..2) |i| {
-        if (i == 1) {
-            try project.meta.deleteTree(project.io, "cache");
-            try project.meta.writeFile(project.io, .{ .sub_path = "cache", .data = "" });
-        }
+        if (i == 1) try tmp.blockIndex();
         var states: ListStates = .empty;
         try testing.expectEqual(6, (try list(project, .{ .states = &states })).len);
         try testing.expectEqual(2, states.count());
@@ -790,7 +787,7 @@ test "a question ranks a rare word above common words in a title" {
     for (0..20) |_| _ = try project.createRecord(null, "Import job report", .fact, "\nThe worker finished.\n");
     const wanted = try project.createRecord(null, "Notes", .fact, "\nThe quota is reached every night.\n");
     _ = try sync.refresh(project, &.{});
-    const db = try sync.begin(try sync.cachePath(project), .existing);
+    const db = try sync.begin(project.checkout(), try sync.cachePath(project), .existing);
     defer _ = sql.sqlite3_close(db);
     const ranked = try matches(db, project, .{ .text = "Which quota limits the import job report", .budget = .{ .recall = .{ .limit = 3 } } }, false);
     try testing.expectEqualStrings(wanted.id, ranked.order[0].id);
@@ -807,7 +804,7 @@ test "previews preserve identifier matches, shared fields and linked records" {
     const related = try project.createRecord(null, "Pilot cacheTimeout", .fact, fields);
     for (0..min_staged_hits) |_| _ = try project.createRecord(null, "Pilot cacheTimeout", .fact, "");
     _ = try sync.refresh(project, &.{});
-    const db = try sync.begin(try sync.cachePath(project), .existing);
+    const db = try sync.begin(project.checkout(), try sync.cachePath(project), .existing);
     defer _ = sql.sqlite3_close(db);
     const queries = [_]Query{
         .{ .text = "pilot compass", .budget = .{ .recall = .{ .limit = 2 } } },
@@ -850,7 +847,7 @@ test "file recall ranks links and replacements before loading selected bodies" {
         .{ old.id, note.id },
     ));
     _ = try sync.refresh(project, &.{});
-    const db = try sync.begin(try sync.cachePath(project), .existing);
+    const db = try sync.begin(project.checkout(), try sync.cachePath(project), .existing);
     defer _ = sql.sqlite3_close(db);
     try sqlite.exec(db, "DELETE FROM content WHERE doc IN (SELECT doc FROM records WHERE kind = 'note')");
     const ranked = try matches(db, project, .{ .file = "settings", .budget = .{ .recall = .{ .limit = 1 } } }, true);
@@ -879,7 +876,7 @@ test "new snapshots include lookup indexes" {
     for ([_]Str{ "records_slug", "records_kind_status", "tags_tag" }) |name| {
         const stmt = try sqlite.prepare(db, "SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = ?");
         defer _ = sql.sqlite3_finalize(stmt);
-        try sqlite.bind(stmt, 1, name);
+        try sqlite.bind(stmt, 1, try alloc.print("{s}{s}", .{ sqlite.Partition.get(db).?.prefix, name }));
         try testing.expect(try sqlite.step(stmt));
     }
 }
@@ -893,7 +890,7 @@ test "a failed index replacement leaves the saved file and the previous snapshot
     const task = try project.createRecord(null, "Keep the original", .task, "- FILES: example.zig\n- VERIFIED: 2026-12-10\n");
     const path = try sync.cachePath(project);
     {
-        const db = try sync.begin(path, .existing);
+        const db = try sync.begin(project.checkout(), path, .existing);
         defer _ = sql.sqlite3_close(db);
         try sqlite.exec(db, "CREATE TRIGGER reject_content BEFORE INSERT ON content BEGIN SELECT RAISE(ABORT, 'fail'); END; COMMIT");
     }
@@ -904,13 +901,24 @@ test "a failed index replacement leaves the saved file and the previous snapshot
     try testing.expectError(error.IndexFailed, search(project, .{ .text = "original" }));
     try testing.expectEqualStrings(task.revision, cached(project, &.{task.id}).?[0].?.revision);
     {
-        const db = try sync.begin(path, .existing);
+        const db = try sync.begin(project.checkout(), path, .existing);
         defer _ = sql.sqlite3_close(db);
         try sqlite.exec(db, "DROP TRIGGER reject_content; COMMIT");
     }
 
+    _ = try project.createRecord(null, "Another save", .note, "");
+    {
+        const opened = try sync.open(project.checkout(), path, .read_only);
+        defer _ = sql.sqlite3_close(opened.db);
+        try testing.expect(opened.pending);
+    }
     const current = try search(project, .{ .file = "example.zig" });
     try testing.expectEqualDeep(closed, current.matches[0].record);
+    {
+        const refreshed = try sync.open(project.checkout(), path, .read_only);
+        defer _ = sql.sqlite3_close(refreshed.db);
+        try testing.expect(!refreshed.pending);
+    }
     try testing.expectEqualDeep(sync.Changes.Summary{}, try sync.refresh(project, &.{}));
 }
 
@@ -926,7 +934,7 @@ test "search rebuilds incompatible indices" {
     try testing.expectEqualStrings((try project.read(summary.id)).text, cache[0].?.text);
 
     const db_path = try sync.cachePath(project);
-    for ([_][:0]const u8{ "DROP TABLE records; PRAGMA user_version = 8", "DROP TABLE records; PRAGMA user_version = 0" }) |version| {
+    for ([_][:0]const u8{ "PRAGMA user_version = 8", "PRAGMA user_version = 0" }) |version| {
         var db: ?*sql.sqlite3 = null;
         try check(sql.sqlite3_open_v2(db_path, &db, sql.SQLITE_OPEN_READWRITE, null));
         try check(sql.sqlite3_exec(db, version, null, null, null));
@@ -1052,7 +1060,7 @@ test "search restores indexed fields and follows only relevant links" {
     try testing.expectEqualStrings(related.id, changed.matches[1].record.id);
     var db: ?*sql.sqlite3 = null;
     try check(sql.sqlite3_open_v2(db_path, &db, sql.SQLITE_OPEN_READWRITE, null));
-    try check(sql.sqlite3_exec(db, "UPDATE sections SET end = 999999", null, null, null));
+    try check(sql.sqlite3_exec(db, "UPDATE i1_sections SET end = 999999", null, null, null));
     try check(sql.sqlite3_close(db));
     try testing.expectEqualDeep(changed.matches[0].record, (try search(project, .{ .text = "title" })).matches[0].record);
 
@@ -1138,8 +1146,12 @@ test "a read shares one snapshot and history across temporary and disk queries" 
     _ = try sync.refresh(project, &.{});
     project.observing = true;
     for (0..3) |mode| {
-        if (mode == 1) try project.meta.writeFile(project.io, .{ .sub_path = "cache/index.pending", .data = "1" });
-        if (mode == 2) try project.meta.deleteTree(project.io, "cache");
+        if (mode == 1) {
+            const db = try sync.begin(project.checkout(), try sync.cachePath(project), .existing);
+            defer _ = sql.sqlite3_close(db);
+            try sqlite.exec(db, "UPDATE partitions SET pending=1; COMMIT");
+        }
+        if (mode == 2) try std.Io.Dir.cwd().deleteFile(project.io, try sync.cachePath(project));
         var view: sync.Read = .{ .project = project };
         defer view.close();
         try testing.expectEqualStrings(current.id, try resolve(&view, "active-fact"));
@@ -1152,7 +1164,7 @@ test "a read shares one snapshot and history across temporary and disk queries" 
         for (0..12) |_| _ = try listIn(&view, .{ .current_only = true, .file = "missing" });
         try testing.expect(view.db.? == db);
         try testing.expect(view.replacements.?.forId(old.id).ptr == prior.ptr);
-        if (mode == 1) try project.meta.access(project.io, "cache/index.pending", .{});
-        if (mode == 2) try testing.expectError(error.FileNotFound, project.meta.access(project.io, "cache", .{}));
+        if (mode == 1) try testing.expectEqualStrings("", std.mem.span(sql.sqlite3_db_filename(db, "main")));
+        if (mode == 2) try testing.expectError(error.FileNotFound, std.Io.Dir.cwd().access(project.io, try sync.cachePath(project), .{}));
     }
 }

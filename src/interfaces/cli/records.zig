@@ -757,6 +757,7 @@ pub fn runHistory(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
 pub fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: commands.Suggestion) !void {
     const here = project.id;
     if (cmd == .list) return listing.runList(init, args, project, out);
+    if (args.values.items.len == 0) return error.InvalidInput;
     const client = try Session.from(init, project, args.*);
     defer client.close();
     const shared = try client.shared();

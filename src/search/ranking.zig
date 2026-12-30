@@ -376,7 +376,7 @@ const Cache = struct {
     text: Str,
     budget: retrieval.RecallBudget,
     key: Digest,
-    name: Str,
+    slot: u8,
 
     fn init(db: *sql.sqlite3, project: Project, request: index.Query) !?Cache {
         const budget = request.budget.recall;
@@ -402,7 +402,7 @@ const Cache = struct {
             .text = request.text.?,
             .budget = budget,
             .key = key,
-            .name = try project.arena.print("recall-{x}", .{key[0] % 64}),
+            .slot = key[0] % 64,
         };
     }
 
@@ -415,7 +415,7 @@ const Cache = struct {
         return bytes;
     }
 
-    fn save(cache: Cache, ranked: retrieval.Ranked) !void {
+    fn save(cache: Cache, ranked: retrieval.Ranked, view: *sync.Read) !void {
         const p = cache.project;
         if (p.readOnly() or ranked.omitted < min_omitted or ranked.correction != null or ranked.linked.len != 0) return;
         const n = @min(ranked.order.len, cache.budget.limit);
@@ -457,9 +457,7 @@ const Cache = struct {
         const body = try std.json.Stringify.valueAlloc(p.arena, plan, .{});
         const bytes = try mem.concat(p.arena, u8, &.{ &cache.checksum(body), body });
         if (bytes.len > max_bytes) return;
-        const dir = try p.meta.openDir(p.io, "cache", .{ .follow_symlinks = false });
-        defer dir.close(p.io);
-        try Project.writeAtomic(p.io, dir, cache.name, bytes, if (@hasDecl(std.Io.File.Permissions, "fromMode")) .fromMode(0o600) else .default_file);
+        view.ranking = .{ .slot = cache.slot, .body = bytes, .partition = sqlite.Partition.get(cache.db).?.number };
     }
 
     fn record(cache: Cache, rows: sync.metadata.Reader, stmt: *sql.sqlite3_stmt, id: Str) !*const Record {
@@ -471,17 +469,14 @@ const Cache = struct {
 
     fn load(cache: Cache) !?retrieval.Ranked {
         const p = cache.project;
-        const dir = try p.meta.openDir(p.io, "cache", .{ .follow_symlinks = false });
-        defer dir.close(p.io);
-        const stat = try dir.statFile(p.io, cache.name, .{ .follow_symlinks = false });
+        const q = try sqlite.prepare(cache.db, "SELECT body FROM rankings WHERE partition=? AND slot=?");
+        defer _ = sql.sqlite3_finalize(q);
+        try sqlite.bindAll(q, .{ sqlite.Partition.get(cache.db).?.number, cache.slot });
+        if (!try sqlite.step(q)) return null;
+        const buf = try sqlite.column(q, 0);
         const offset = @sizeOf(Digest);
-        if (stat.kind != .file or stat.size <= offset or stat.size > max_bytes) return null;
-        const file = try dir.openFile(p.io, cache.name, .{ .follow_symlinks = false });
-        defer file.close(p.io);
-        var buf: [max_bytes]u8 = undefined;
-        const len = try file.readPositionalAll(p.io, &buf, 0);
-        if (len != stat.size) return null;
-        const body = buf[offset..len];
+        if (buf.len <= offset or buf.len > max_bytes) return null;
+        const body = buf[offset..];
         if (!mem.eql(u8, buf[0..offset], &cache.checksum(body))) return null;
         const arena = p.arena;
         const plan = try std.json.parseFromSliceLeaky(Plan, arena, body, .{ .allocate = .alloc_always });
@@ -898,7 +893,7 @@ fn expanded(db: *sql.sqlite3, view: *sync.Read, request: index.Query) !retrieval
         if (budget.expand and budget.max_bytes != 0 and ranked.hasOverlap(budget.limit))
             ranked.leads = try leads.find(db, project.arena, ranked, budget);
     }
-    if (cache) |c| if (path == null) c.save(ranked) catch {};
+    if (cache) |c| if (path == null) c.save(ranked, view) catch {};
     return ranked;
 }
 

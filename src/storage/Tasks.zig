@@ -446,7 +446,7 @@ pub fn create(w: Writer, actor: Principal, r: Command.Create) !Reply {
     const meta = try p.arena.print("- CLAIM: {s}\n{s}- SOURCE: {s}@{s}\n", .{ a.id, run, a.task, a.revision });
     const body = rec.bodyOffset();
     var reply = try Records.create(w, actor, id, try std.mem.concat(p.arena, u8, &.{ rec.text[0..body], meta, rec.text[body..] }));
-    try s.write("INSERT INTO reports VALUES(?,?,?,?)", .{ id, a.id, reply.record.?.revision, @as(i64, if (source.passed) |ok| @intFromBool(ok) else -1) });
+    try s.write("INSERT INTO reports(id,claim,revision,passed) VALUES(?,?,?,?)", .{ id, a.id, reply.record.?.revision, @as(i64, if (source.passed) |ok| @intFromBool(ok) else -1) });
     reply.claim = a;
     return reply;
 }

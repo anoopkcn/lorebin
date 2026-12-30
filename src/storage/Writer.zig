@@ -163,7 +163,6 @@ pub fn recover(s: State, registry: ?Registry) !void {
         try s.exec("DELETE FROM intent WHERE slot=1");
     }
     if (s.project.readOnly()) return;
-    s.dir.deleteFile(s.project.io, "pending") catch |err| if (err != error.FileNotFound) return err;
 }
 
 fn materialize(p: Project, registry: ?Registry, pending: Intent) !void {
@@ -252,7 +251,6 @@ pub fn commit(w: Writer, reply: *Reply, request: ?RequestKey) !void {
         reply.request_id = item.key;
         try s.write("INSERT INTO receipts VALUES(?,?,?,?)", .{ item.actor, item.key, item.hash, try s.encode(reply.*) });
     }
-    if (try s.get("SELECT slot FROM intent", .{}) != null) try s.dir.writeFile(s.project.io, .{ .sub_path = "pending", .data = "1\n", .flags = .{ .exclusive = true } });
     try s.exec("COMMIT");
     try recover(s, w.registry);
 }

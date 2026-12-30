@@ -209,8 +209,7 @@ test "limits follow eligibility and compact status includes every open task" {
     const overview = (try queue.query(.{ .overview = .{ .limit = 1 } })).overview.?;
     try testing.expectEqual(1, overview.items.tasks.len);
     try testing.expectEqual(3, overview.items.counts.tasks);
-    try p.meta.deleteTree(p.io, "cache");
-    try p.meta.writeFile(p.io, .{ .sub_path = "cache", .data = "" });
+    try checkout.blockIndex();
     try testing.expectEqualDeep(ready.items, (try queue.query(request)).items);
     const next = try queue.submit(.{ .claim = .{} }, null);
     try testing.expectEqualStrings(tasks[2].id, next.record.?.id);
@@ -389,7 +388,7 @@ test "a receipt failure rolls back the claim and retrying an empty poll cannot a
     try testing.expect((try first.submit(poll, "empty")).empty);
     _ = try first.submit(.{ .create = .{ .text = try Record.render(project.arena, project.io, "Task", .task, "") } }, null);
     try testing.expect((try first.submit(poll, "empty")).empty);
-    try s.exec("CREATE TRIGGER broken BEFORE INSERT ON receipts BEGIN SELECT RAISE(ABORT,'disk error'); END");
+    try s.exec("CREATE TRIGGER broken BEFORE INSERT ON state_receipts BEGIN SELECT RAISE(ABORT,'disk error'); END");
     try testing.expectError(error.IndexFailed, first.submit(.{ .claim = .{} }, "claim"));
     try s.exec("DROP TRIGGER broken");
     const result = try second.submit(.{ .claim = .{} }, "claim");
@@ -407,12 +406,12 @@ test "revisions, pending file updates and retry receipts share one commit" {
         const q = try Queue.open(p, null, .{ .name = "owner" });
         defer q.close();
         const s = q.state;
-        try s.exec("CREATE TRIGGER broken BEFORE INSERT ON receipts BEGIN SELECT RAISE(ABORT,'abort'); END");
+        try s.exec("CREATE TRIGGER broken BEFORE INSERT ON state_receipts BEGIN SELECT RAISE(ABORT,'abort'); END");
         try testing.expectError(error.IndexFailed, q.submit(command, "write"));
         try s.exec("DROP TRIGGER broken");
         try testing.expect(try s.get("SELECT seq FROM versions", .{}) == null);
         try testing.expect(try s.get("SELECT slot FROM intent", .{}) == null);
-        try s.exec("CREATE TRIGGER broken BEFORE DELETE ON intent BEGIN SELECT RAISE(ABORT,'abort'); END");
+        try s.exec("CREATE TRIGGER broken BEFORE DELETE ON state_intent BEGIN SELECT RAISE(ABORT,'abort'); END");
         try testing.expectError(error.IndexFailed, q.submit(command, "write"));
         try testing.expect(try s.get("SELECT slot FROM intent", .{}) != null);
         try s.exec("DROP TRIGGER broken");
@@ -458,58 +457,6 @@ test "a committed write intent survives restart, preserves a conflicting edit an
     try recover(s, null);
     try testing.expectEqual(2, (try s.history(id, false)).items.len);
     try testing.expect(try s.get("SELECT body FROM intent", .{}) == null);
-}
-
-test "older claims remain readable before migration and keep their receipts and reports" {
-    const testing = std.testing;
-    var checkout: @import("TestProject.zig") = undefined;
-    const p = try checkout.open();
-    defer checkout.close();
-    const task = try p.createRecord(null, "Continue working", .task, "");
-    const actor: Principal = .{ .name = "owner" };
-    const request: Command.Mutation = .{ .claim = .{ .id = task.id } };
-    const id = "a-0123456789ab";
-    {
-        const q = try Queue.open(p, null, actor);
-        defer q.close();
-        const receipt = try q.submit(request, "take");
-        try testing.expect(std.mem.startsWith(u8, receipt.claim.?.id, "c-"));
-        try q.state.write("UPDATE claims SET id=?", .{id});
-        try q.state.write("INSERT INTO reports VALUES('report',?,'rev',-1)", .{id});
-        try q.state.exec(
-            \\DROP VIEW attempts;
-            \\ALTER TABLE claims RENAME TO attempts;
-            \\ALTER TABLE reports RENAME COLUMN claim TO attempt;
-            \\UPDATE receipts SET response=json_remove(json_set(response,
-            \\  '$.id','a-0123456789ab','$.attempt',json_set(response->'$.claim','$.id','a-0123456789ab'),
-            \\  '$.attempts',json_array()),'$.claim','$.claims');
-        );
-    }
-    var observing = p;
-    observing.observing = true;
-    for ([_]Project{ observing, p, p }) |project| {
-        const q = try Queue.open(project, null, actor);
-        defer q.close();
-        const history = try q.query(.{ .history = .{ .id = task.id } });
-        try testing.expectEqualStrings(id, history.claims[0].id);
-        try testing.expectEqualStrings(id, history.reports[0].claim);
-        const legacy = try q.state.get("SELECT type FROM sqlite_schema WHERE name='attempts'", .{});
-        if (project.readOnly()) {
-            try testing.expectEqualStrings("table", legacy.?);
-            continue;
-        }
-        try testing.expectEqualStrings("view", legacy.?);
-        try q.state.exec("CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY)");
-        try testing.expectEqualStrings(id, (try q.state.get("SELECT id FROM attempts WHERE status='active'", .{})).?);
-        try testing.expectEqualStrings(id, (try q.submit(request, "take")).claim.?.id);
-        try testing.expectError(error.NotReady, q.submit(request, null));
-    }
-    const q = try Queue.open(p, null, actor);
-    defer q.close();
-    _ = try q.submit(.{ .release = .{ .id = id } }, null);
-    const next = (try q.submit(request, null)).claim.?;
-    try testing.expectEqual(2, next.number);
-    try testing.expect(std.mem.startsWith(u8, next.id, "c-"));
 }
 
 test "observing the queue cannot create a receipt, recover a write or change a lease" {

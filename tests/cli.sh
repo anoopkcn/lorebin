@@ -384,6 +384,7 @@ mkdir browse
 mkdir activity
 (
     cd activity
+    export XDG_DATA_HOME="$tmp/activity-data"
     "$bin" project --init >/dev/null
     expect_error 2 list --outbox --updated
     for i in 1 2 3; do
@@ -442,8 +443,8 @@ END
         .result.matches | map(.record.id) == [$id] and (.[0].passages | any(.text == "Updated the fixture."))' >/dev/null
     "$bin" reopen "$old" >/dev/null
     updated=$("$bin" show "$old" --json | jq -er '.result.record.updated')
-    mv .lorebin/cache saved-cache
-    touch .lorebin/cache
+    mv "$XDG_DATA_HOME/lorebin/index.sqlite" saved-cache
+    mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
     check_activity
 )
 
@@ -766,7 +767,7 @@ mkdir -p captures/checkout/project/src
     jq -e --arg id "$id" --arg plain "$plain" --rawfile md "$file" '
         .result.rows | any(.[0] == $id and .[2] == $md) and any(.[0] == $plain and .[1] == "2025-03-01")
     ' ../../indexed >/dev/null
-    mv .lorebin/cache/index.sqlite ../../old-index
+    mv "$XDG_DATA_HOME/lorebin/index.sqlite" ../../old-index
     "$bin" sync >/dev/null
     "$bin" query "$query" --json | cmp - ../../indexed
     "$bin" show "$id" --full --json | jq -e --slurpfile prev ../../second '.result.checks == $prev[0].result.checks' >/dev/null
@@ -779,7 +780,7 @@ mkdir -p captures/checkout/project/src
     expect_error 2 edit "$plain" --verified now --dependency 'sqlite='
     expect_error 2 edit "$plain" --verified now --input 'name<!--'
     test ! -e injected
-    if grep -aFq "$UNRELATED_SECRET" .lorebin/records/*/RECORD.md .lorebin/cache/index.sqlite ../../old-index ../../indexed ../../first ../../second; then
+    if grep -aFq "$UNRELATED_SECRET" .lorebin/records/*/RECORD.md "$XDG_DATA_HOME/lorebin/index.sqlite" ../../old-index ../../indexed ../../first ../../second; then
         exit 1
     fi
 )
@@ -961,12 +962,10 @@ mkdir projects
     echo "$project" | grep -Eq '^p-[0-9a-hjkmnp-tv-z]{16}$'
     task=$("$bin" --root upstream add "Shared task")
     registry=$(realpath "$XDG_DATA_HOME/lorebin")
-    for blocked in "$XDG_DATA_HOME" "$registry/registry.sqlite"; do
+    for blocked in "$XDG_DATA_HOME" "$registry/lorebin.sqlite"; do
         chmod 000 "$blocked"
         if test ! -r "$blocked"; then
-            "$bin" --root upstream list --type task >out 2>err
-            grep -q "$task" out
-            test ! -s err
+            expect_error 1 --root upstream list --type task
             expect_error 1 project --list
             grep -Eq 'AccessDenied|Access denied|PermissionDenied' err
         fi
@@ -978,9 +977,9 @@ mkdir projects
                 -p '(version 1)(allow default)(deny file-read* file-write* (subpath (param "REGISTRY")))' \
                 "$bin" --root upstream "$@"
         }
-        restricted list --type task >out 2>err
-        grep -q "$task" out
-        test ! -s err
+        code=0
+        restricted list --type task >out 2>err || code=$?
+        test "$code" = 1
         code=0
         restricted list --inbox >out 2>err || code=$?
         test "$code" = 1
@@ -1402,7 +1401,7 @@ $task [task] Review cache"
     "$bin" --root receiver dismiss "$replacement" >/dev/null
     for dir in sender receiver; do
         "$bin" --root "$dir" recall --broad Evidence >/dev/null
-        mv "$dir/.lorebin/cache" "$dir-cache"
+        mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$dir-cache"
         "$bin" --root "$dir" recall --broad Evidence >/dev/null
         test -z "$(git -C "$dir" status --porcelain)"
     done
@@ -1669,7 +1668,7 @@ mkdir edit-suggestion
     grep -Fxq '# Final title' saved
     grep -Fxq 'Final text.' saved
     grep -Fxq -- "- SUGGESTION: $suggestion" saved
-    test -z "$(find .lorebin/cache -name 'edit-*.md')"
+    test -z "$(find "$XDG_DATA_HOME/lorebin" -name 'edit-*.md')"
 )
 
 mkdir local-inbox
@@ -1979,7 +1978,6 @@ mkdir connections
 
     printf ' %s \n   \n%s\n' "$b" "$a" >a/.lorebin/connections
     git -C a add .lorebin
-    git -C a add -f .lorebin/connections
     git -C a -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Suggest B"
     test "$("$bin" --root a project --scope)" = local
     test "$("$bin" --root a policy --json | jq -r .result.acceptance)" = manual
@@ -2010,7 +2008,7 @@ mkdir connections
     test "$("$bin" --root a project --scope)" = local
     "$bin" --root a project --scope connected >/dev/null
     "$bin" --root a policy --acceptance manual --json | jq -e '.result.acceptance == "manual"' >/dev/null
-    chmod 444 "$XDG_DATA_HOME/lorebin/registry.sqlite"
+    chmod 444 "$XDG_DATA_HOME/lorebin/lorebin.sqlite"
     chmod 555 "$XDG_DATA_HOME/lorebin"
     check_scope a "$a $b" 2>err
     test ! -s err
@@ -2021,7 +2019,7 @@ mkdir connections
     test ! -s err
     mv moved a
     chmod 755 "$XDG_DATA_HOME/lorebin"
-    chmod 644 "$XDG_DATA_HOME/lorebin/registry.sqlite"
+    chmod 644 "$XDG_DATA_HOME/lorebin/lorebin.sqlite"
     check_scope a "$a" --local
     check_scope a "$c" --project "$c"
     for command in "list --type task" "list --ready"; do
@@ -2042,13 +2040,12 @@ mkdir connections
     "$bin" project --list | grep -Fq "$b [preferred project] $(realpath alternate)"
     check_scope a "$a $b" --connected --depth 2
     "$bin" project --forget alternate >/dev/null
-    test "$(git -C a status --porcelain)" = " M .lorebin/connections"
+    test -z "$(git -C a status --porcelain)"
     git clone -q a copy
     "$bin" --root copy project --scope --json | jq -e '.result.scope == "local"' >/dev/null
     "$bin" --root copy policy --json | jq -e '.result.acceptance == "manual"' >/dev/null
-    "$bin" --root copy project --connections | grep -Fq "$b [suggested project] $(realpath b)"
     "$bin" --root copy project --connections --json | jq -e --arg b "$b" '
-        .result | .suggested == [$b] and .enabled == []' >/dev/null
+        .result | .suggested == [] and .enabled == []' >/dev/null
     check_scope copy "$a"
     mkdir a/.lorebin/records/000000000000
     printf '# Broken\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n' >a/.lorebin/records/000000000000/RECORD.md
@@ -2072,7 +2069,7 @@ mkdir connections
     "$bin" --root moved project --connections --json | jq -e --arg b "$b" '.result.enabled == [$b]' >/dev/null
     "$bin" --root moved project --disconnect "$b" >/dev/null
     "$bin" --root moved project --connections --json | jq -e --arg b "$b" '
-        .result | .suggested == [$b] and .enabled == []' >/dev/null
+        .result | .suggested == [] and .enabled == []' >/dev/null
     "$bin" --root moved project --connect "$c" >/dev/null
     "$bin" --root moved project --fork >/dev/null
     "$bin" --root moved project --connections --json | jq -e '.result.enabled == []' >/dev/null
@@ -2122,7 +2119,7 @@ while [ "$i" -lt 400 ]; do
 done
 printf -- '- TAGS: sample, sample\n' >>many/.lorebin/records/000000000398/RECORD.md
 "$bin" --root many list --type task >many.before
-test -f many/.lorebin/cache/index.sqlite
+test -f "$XDG_DATA_HOME/lorebin/index.sqlite"
 test "$(wc -l <many.before)" -eq 15
 for view in 'list --type task' 'list --all --limit 15' 'list --ready'; do
     "$bin" --root many $view | cmp - many.before
@@ -2383,6 +2380,7 @@ EOF
 mkdir -p multiple-replacements
 (
     cd multiple-replacements
+    export XDG_DATA_HOME="$tmp/replacements-data"
     "$bin" project --init >/dev/null
     note=$("$bin" add "Original check" --type fact --slug old-check --file original.zig)
     replacement=$("$bin" add "Current check" --type fact --supersedes "$note")
@@ -2400,8 +2398,8 @@ mkdir -p multiple-replacements
     "$bin" list --records --file original.zig --all --json | jq -e --arg id "$note" '.result | map(.id) == [$id]' >/dev/null
     "$bin" recall --similar --local check --json | jq -e --arg a "$replacement" --arg b "$other" '
         [.result[].id] | sort == ([$a,$b] | sort)' >/dev/null
-    mv .lorebin/cache ../saved-cache
-    touch .lorebin/cache
+    mv "$XDG_DATA_HOME/lorebin/index.sqlite" ../saved-cache
+    mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
     "$bin" list --records --type fact --json | jq -e --arg a "$replacement" --arg b "$other" '
         [.result[].id] | sort == ([$a,$b] | sort)' >/dev/null
     "$bin" recall --broad --local --type fact --file original.zig --json | jq -e --arg a "$replacement" --arg b "$other" '
@@ -2508,7 +2506,7 @@ mkdir snapshots
     record=".lorebin/records/$original/RECORD.md"
     expect_error 2 sync "$(printf '%.6s' "$original")"
     expect_error 2 sync ../outside
-    test ! -e .lorebin/cache/index.sqlite
+    test ! -e .lorebin/cache
     test "$("$bin" sync)" = "1 added, 0 updated, 0 removed."
     test "$("$bin" sync)" = "Already up to date."
     test "$("$bin" list --type task)" = "$original [task] Original marker"
@@ -2558,7 +2556,7 @@ mkdir snapshots
     rm "$added/RECORD.md"
     "$bin" sync 000000000000 >/dev/null
     test -z "$("$bin" list --ready)"
-    rm .lorebin/cache/index.sqlite
+    rm "$XDG_DATA_HOME/lorebin/index.sqlite"
     "$bin" list --type task | grep -q "$original"
     "$bin" recall --broad edited | grep -q "$original"
     mv .lorebin/records removed
@@ -2566,21 +2564,22 @@ mkdir snapshots
     "$bin" sync >/dev/null
     test -z "$("$bin" recall --broad marker)"
     mv removed .lorebin/records
-    echo corrupt >.lorebin/cache/index.sqlite
+    echo corrupt >"$XDG_DATA_HOME/lorebin/index.sqlite"
     recovered=$("$bin" add "Recoverable write" 2>err)
     grep -q "$recovered.*lorebin sync" err
     "$bin" show "$recovered" | grep -q 'Recoverable write'
-    test "$(cat .lorebin/cache/index.sqlite)" = corrupt
+    test "$(cat "$XDG_DATA_HOME/lorebin/index.sqlite")" = corrupt
     test "$("$bin" sync)" = "2 added, 0 updated, 0 removed."
     "$bin" recall --broad recoverable | grep -q "$recovered"
     "$bin" recall --broad edited | grep -q "$original"
-    rm -rf .lorebin/cache
-    echo unavailable >.lorebin/cache
+    rm -f "$XDG_DATA_HOME/lorebin/index.sqlite"
+    mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
     expect_error 1 sync
     "$bin" list --type task --reverse --limit 1 --json | jq -e --arg id "$original" '.result | map(.id) == [$id]' >/dev/null
     "$bin" list --type task --json | jq -e --arg a "$original" --arg b "$recovered" '
         .result | map(.id) == [$b,$a] and (.[0].created > .[1].created)' >/dev/null
     test "$("$bin" list --ready)" = "$recovered [task] Recoverable write"
+    rmdir "$XDG_DATA_HOME/lorebin/index.sqlite"
 )
 
 mkdir targeted
@@ -2622,26 +2621,21 @@ mkdir targeted
     ln -s "$(pwd)/outside" "$third"
     test "$("$bin" sync "$three")" = "Already up to date."
     test -z "$("$bin" recall --broad ignored)"
-    printf '# Interrupted\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n' | write_fixture "$second"
-    touch .lorebin/cache/index.pending
-    "$bin" edit "$added" --title "Another save" >/dev/null
-    "$bin" recall --broad interrupted | grep -q "$two"
-    test ! -e .lorebin/cache/index.pending
 )
 
 mkdir reports
 (
     cd reports
+    export XDG_DATA_HOME="$tmp/query-data"
     "$bin" project --init >/dev/null
     expect_error 1 query 'SELECT * FROM records'
     grep -q 'lorebin sync' err
     test ! -e .lorebin/cache
     id=$("$bin" add "Copper relay" --tag tools --file src/a.zig)
     expect_error 1 query 'SELECT * FROM records'
-    test ! -e .lorebin/cache/index.sqlite
+    test ! -e .lorebin/cache
     "$bin" sync >/dev/null
-    export XDG_DATA_HOME="$tmp/query-data"
-    cp .lorebin/cache/index.sqlite before
+    cp "$XDG_DATA_HOME/lorebin/index.sqlite" before
     printf '# Edited\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n' | write_fixture ".lorebin/records/$id/RECORD.md"
     "$bin" query "SELECT char(9) || title || char(10) AS title, path, verified FROM records JOIN files USING(doc)" >out
     printf 'title\tpath\tverified\n\\tCopper relay\\n\tsrc/a.zig\tNULL\n' | cmp - out
@@ -2679,13 +2673,12 @@ EOF
     done
     test ! -e other.sqlite
     test ! -e copy.sqlite
-    test ! -e "$XDG_DATA_HOME"
-    cmp before .lorebin/cache/index.sqlite
+    cmp before "$XDG_DATA_HOME/lorebin/index.sqlite"
     "$bin" sync >/dev/null
     "$bin" query 'SELECT title FROM records' | grep -qx Edited
-    echo corrupt >.lorebin/cache/index.sqlite
+    echo corrupt >"$XDG_DATA_HOME/lorebin/index.sqlite"
     expect_error 1 query 'SELECT * FROM records'
-    test "$(cat .lorebin/cache/index.sqlite)" = corrupt
+    test "$(cat "$XDG_DATA_HOME/lorebin/index.sqlite")" = corrupt
 )
 
 mkdir duplicates
@@ -2740,7 +2733,7 @@ mkdir similar
     "$bin" add "Copper relay" --type fact --file first >/dev/null
     closed=$("$bin" add "Copper relay" --file second)
     "$bin" finish "$("$bin" claim "$closed")" >/dev/null
-    test ! -e .lorebin/cache/index.sqlite
+    test ! -e .lorebin/cache
     "$bin" recall --similar "Copper relay" --file first --file second --json >matches 2>err
     test ! -s err
     jq -e --arg both "$both" --arg blocked "$blocked" --arg title "$title" --arg closed "$closed" '
@@ -2970,7 +2963,7 @@ mkdir retrieval
         .result | .omitted == 1 and [.matches[].passages[].text] == ["Retries failed."]
         and (.matches[0].reasons | any(startswith("stem retry -> Retries")))' >/dev/null
     "$bin" recall --broad retry --json >before
-    mv .lorebin/cache old-cache
+    mv "$XDG_DATA_HOME/lorebin/index.sqlite" old-cache
     "$bin" recall --broad retry --json | cmp - before
 )
 
@@ -3048,12 +3041,12 @@ jq -e --arg id "$task" '.result.matches[0] | .record.id == $id and (.passages | 
 echo 'external change' >>.lorebin/records/$task/RECORD.md
 "$bin" sync "$task" >/dev/null
 "$bin" recall --broad external | grep -q "$task"
-echo corrupt >.lorebin/cache/index.sqlite
+echo corrupt >"$XDG_DATA_HOME/lorebin/index.sqlite"
 "$bin" show "$task" >/dev/null
 "$bin" recall --broad external 2>err | grep -q "$task"
 test ! -s err
-chmod 444 .lorebin/cache/index.sqlite
-chmod 555 .lorebin/cache
+chmod 444 "$XDG_DATA_HOME/lorebin/index.sqlite"
+chmod 555 "$XDG_DATA_HOME/lorebin"
 "$bin" query 'SELECT id FROM records ORDER BY created, id' --json |
     jq -e --arg id "$task" '.result.rows == [[$id],["k7mx4p9q2v8d"]]' >/dev/null
 "$bin" recall --broad reinstall --json | jq -e --arg id "$task" '
@@ -3061,8 +3054,8 @@ chmod 555 .lorebin/cache
     and (.[0].reasons | any(. == "stem reinstall -> reinstalls (title)"))
     and (.[1].reasons | any(. == ("SOURCE " + $id)))' >/dev/null
 "$bin" recall --broad '2.9.1+cu128' --full | grep -q 'term 2.9.1+cu128'
-chmod 755 .lorebin/cache
-chmod 644 .lorebin/cache/index.sqlite
+chmod 755 "$XDG_DATA_HOME/lorebin"
+chmod 644 "$XDG_DATA_HOME/lorebin/index.sqlite"
 
 "$bin" recall --broad 'uv reinstalls torch' --file src/envbuild.zig --json | jq -e --arg task "$task" '
     .result.matches[0] | .record.id == $task and .record.status == "CLOSED"
@@ -3070,7 +3063,7 @@ chmod 644 .lorebin/cache/index.sqlite
     and (.passages | any(.text | contains("metadata-only wheels")))' >/dev/null
 "$bin" recall --broad --file src/envbuild.zig --max-bytes 1 --json |
     jq -e '.result | .matches == [] and .omitted > 0' >/dev/null
-rm -rf .lorebin/cache
+rm -f "$XDG_DATA_HOME/lorebin/index.sqlite"
 chmod 555 .lorebin
 "$bin" list --records --type task --json | jq -e '.result | map(.status) == ["CLOSED"]' >/dev/null
 "$bin" list --records --json | jq -e '.result | map(.type) | sort == ["fact","task"]' >/dev/null

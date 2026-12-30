@@ -145,14 +145,13 @@ rejects 4 --root app project --connect lib --message "Other" --read-only
 git init -q app
 test -z "$(git -C app status --porcelain -uall .lorebin/connections)"
 cp -R app copy
-"$bin" --root copy project --connections --json | jq -e '.result | .enabled == [] and (.suggested | length == 1)' >/dev/null
+"$bin" --root copy project --connections --json | jq -e '.result | .enabled == [] and (.suggested | length == 0)' >/dev/null
 "$bin" --root copy project --connect lib >/dev/null
 "$bin" --root copy project --connections --json | jq -e '.result | (.enabled | length == 1) and .suggested == []' >/dev/null
-echo broken >app/.lorebin/connections
-rejects 2 --root app project --connections
+test ! -e app/.lorebin/connections
+"$bin" --root app project --disconnect lib >/dev/null
 finish_task lib >/dev/null
 test ! -s reminder
-rm app/.lorebin/connections
 "$bin" project --forget copy >/dev/null
 
 "$bin" --root app add "Check locally" --inbox >/dev/null

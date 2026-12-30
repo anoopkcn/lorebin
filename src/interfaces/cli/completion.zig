@@ -406,7 +406,7 @@ const Lookup = struct {
         if (checkout.openUnchecked(init, root, false)) |unchecked| {
             busy = try locked(unchecked);
             if (busy) {
-                if (unchecked.meta.statFile(init.io, "state/joined", .{ .follow_symlinks = false })) |_| return error.Busy else |_| {}
+                if ((try lorebin.storage.State.flags(unchecked)).joined) return error.Busy;
                 project = unchecked;
             } else {
                 unchecked.close();
@@ -427,12 +427,11 @@ const Lookup = struct {
     }
 
     fn locked(p: Project) !bool {
-        const file = p.meta.openFile(p.io, "state/state.lock", .{ .lock = .shared, .lock_nonblocking = true, .follow_symlinks = false }) catch |err| switch (err) {
+        const lock = lorebin.storage.State.lockState(p, true, true) catch |err| switch (err) {
             error.WouldBlock => return true,
-            error.FileNotFound => return false,
             else => return err,
         };
-        file.close(p.io);
+        if (lock) |file| file.close(p.io);
         return false;
     }
 

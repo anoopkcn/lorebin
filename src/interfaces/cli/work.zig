@@ -68,10 +68,6 @@ pub fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
             const connected = try describeConnections(registry, names, project, connections.enabled);
             if (out.json) return out.result(.{ .suggested = connections.suggested, .enabled = try connections.targets(project), .connections = connected });
             var list = out.list();
-            for (connections.suggested) |target| {
-                const path = try registry.location(target);
-                try list.row(.{ .text = target }, "suggested project", path, names.forCheckout(target, path));
-            }
             for (connected) |entry| {
                 try list.row(.{ .text = entry.project }, "project", entry.path, entry.slug);
                 if (entry.uses) |uses| try list.field("Uses", uses);

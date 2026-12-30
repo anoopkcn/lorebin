@@ -120,5 +120,5 @@ mkdir "$tmp/new"
 cd "$tmp/new"
 "$bin" project --init >/dev/null
 silent add 'First reading' --type note --subject csv.rows
-test ! -e .lorebin/cache/index.sqlite || rm -r .lorebin/cache
+test ! -e "$XDG_DATA_HOME/lorebin/index.sqlite" || rm "$XDG_DATA_HOME/lorebin/index.sqlite"
 warns "Subject 'csv.rosw' is new. Did you mean 'csv.rows'?" add 'Second reading' --type note --subject csv.rosw

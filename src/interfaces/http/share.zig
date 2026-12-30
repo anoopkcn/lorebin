@@ -330,7 +330,6 @@ const Mirror = struct {
         }
         try apply(s, originals.items, &.{}, true, null);
         try Project.writeAtomic(p.io, p.meta, "id", try p.arena.print("{s}\n", .{original}), .default_file);
-        try s.dir.deleteFile(p.io, "joined");
         try s.exec("DELETE FROM before_join; DELETE FROM mirror; DELETE FROM prepared; DELETE FROM settings WHERE key IN ('authority','credential','generation','principal','local_id','grant','sequence','expires','url','fetched')");
     }
 
@@ -353,7 +352,7 @@ const Mirror = struct {
             const base = remote.get(id);
             if (!eq(revision, base orelse "")) {
                 const target: ?Str = if (base == null) null else id;
-                try s.write("INSERT INTO drafts VALUES(?,?,?,?,?)", .{ try s.id("d-"), original.text, base, target, try s.id("submit-") });
+                try s.write("INSERT INTO drafts(id,body,base,target,request) VALUES(?,?,?,?,?)", .{ try s.id("d-"), original.text, base, target, try s.id("submit-") });
             }
         }
         try s.set("local_id", local);
@@ -361,7 +360,6 @@ const Mirror = struct {
         try s.set("url", url);
         try s.set("authority", packet.authority);
         try s.set("pending_snapshot", "1");
-        try s.dir.writeFile(p.io, .{ .sub_path = "joined", .data = "1\n" });
         try s.exec("COMMIT");
         if (!same) try Project.writeAtomic(p.io, p.meta, "id", try p.arena.print("{s}\n", .{packet.project}), .default_file);
         try materialize(s, packet, true);
@@ -390,8 +388,9 @@ fn handle(init: std.process.Init, p: Project, stream: Io.net.Stream) !void {
 
 pub fn serve(init: std.process.Init, p: Project, listen: Str, restore: bool) !void {
     const socket: ?Str = if (eq(listen, "unix")) blk: {
-        try p.meta.createDirPath(p.io, "state");
-        break :blk try p.arena.print("{s}/.lorebin/state/serve.sock", .{p.path});
+        const dir = try p.checkout().directory(true);
+        defer dir.close(p.io);
+        break :blk try p.arena.print("{s}/{s}.sock", .{ try dir.realPathFileAlloc(p.io, ".", p.arena), p.id });
     } else socketPath(listen);
     var guard: ?Io.File = null;
     defer if (guard) |file| file.close(p.io);

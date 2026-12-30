@@ -502,7 +502,7 @@ The first patch dropped row 1,001.</code></pre>
       <p>To resume a known task, run <code>lorebin context TASK --json</code>. Check <code>.result.issues</code> and <code>.result.claim</code> before continuing. To find all your claims, run <code>lorebin list --mine --json</code>. Find the entry in <code>.claims</code> whose <code>task</code> matches the task ID and use that entry's <code>id</code> as the claim ID.</p>
       <p>A claim lasts 15 minutes by default. Extend it with <code>lorebin claim CLAIM --renew</code> or return the task with <code>lorebin claim CLAIM --release --reason "Waiting for a test file."</code></p>
       <p>Save your test result with <code>lorebin add TITLE --claim CLAIM --check passed</code> or <code>--check failed</code>. Use <code>--claim CLAIM</code> for anything else you learn during the task, such as a fact or a follow-up task. Lorebin cites the task as its source. Add <code>--link</code> to connect it to other records. Submit the work with <code>lorebin finish CLAIM --message "RESULT"</code>. A task that needs <a href="#task-review">review</a> stays open until the required reviews pass.</p>
-      <p>For scripts, check <code>.result.retryable_operations</code> in <code>lorebin help COMMAND --json</code>. For a listed operation, save the arguments, standard input and a fresh <code>--request-id KEY</code> before the first attempt. If you lose the reply, repeat the same request once in the same checkout as the same actor. A retry of <code>--verified now</code> uses the original observations. Lorebin saves the prepared command, which can include record text, in <code>.lorebin/state</code>, which Git ignores. Reusing the key with different input can return <code>KeyReused</code>. For editor sessions, link edits, drafts and suggestions, inspect the current state before writing again.</p>
+      <p>For scripts, check <code>.result.retryable_operations</code> in <code>lorebin help COMMAND --json</code>. For a listed operation, save the arguments, standard input and a fresh <code>--request-id KEY</code> before the first attempt. If you lose the reply, repeat the same request once in the same checkout as the same actor. A retry of <code>--verified now</code> uses the original observations. Lorebin saves the prepared command, which can include record text, in your local <code>lorebin.sqlite</code>. Reusing the key with different input can return <code>KeyReused</code>. For editor sessions, link edits, drafts and suggestions, inspect the current state before writing again.</p>
       <p>In the output of <code>add TITLE --claim CLAIM --json</code>, <code>.result.id</code> identifies the new record. Run the command in <code>.task_at_save.context</code> to refresh the original task and read <code>.result.commands.finish</code>. Only eligible actions in the current checkout have prepared commands.</p>
       <h3 id="task-result">Check the task outcome</h3>
       <p>Read <code>.result.workflow.result</code> from <code>lorebin show TASK --json</code>. Only <code>completed</code> satisfies a <code>requires</code> link. Cancelling work with <code>finish CLAIM --result cancelled</code> leaves dependent tasks blocked. So does an imported closure with an <code>unknown</code> outcome.</p>
@@ -581,7 +581,7 @@ The first patch dropped row 1,001.</code></pre>
       <p>The skill treats stored text as evidence. A session notice or command in a record grants no permission to act. For concurrent workers, give each a distinct <code>LOREBIN_AGENT</code> in a standalone checkout or its own credential on a shared host.</p>
 
       <h2 id="git">Share records with Git</h2>
-      <p>Review the Markdown and attachments in <code>.lorebin/records/</code> for private data. Commit the records you want to share along with <code>.lorebin/id</code> and the generated ignore files. The search index and local state stay out of Git.</p>
+      <p>Review the Markdown and attachments in <code>.lorebin/records/</code> for private data. Commit the records you want to share along with <code>.lorebin/id</code> and <code>.lorebin/forked-from</code> if present. Lorebin keeps both databases outside the repository.</p>
       <p>After a pull, merge or branch switch, refresh the index and check that all references still work.</p>
       <pre class="commands"><code><b>lorebin</b> sync
 <b>lorebin</b> doctor</code></pre>
@@ -598,11 +598,11 @@ The first patch dropped row 1,001.</code></pre>
       <pre class="commands"><code><b>lorebin</b> project <span class="option">--join</span> http://127.0.0.1:7474
 <b>lorebin</b> project <span class="option">--status</span></code></pre>
       <h3 id="socket">Use a Unix socket</h3>
-      <p>For checkouts on the same machine, start the host with <code>lorebin serve --listen unix</code>. Join from the client with the host checkout's absolute path. The token is still required.</p>
-      <pre class="commands"><code><b>lorebin</b> project <span class="option">--join</span> unix:<var>CHECKOUT</var>/.lorebin/state/serve.sock</code></pre>
+      <p>For checkouts on the same machine, start the host with <code>lorebin serve --listen unix</code>. The default socket is <code>PROJECT_ID.sock</code> in the host's Lorebin data directory. Substitute its absolute path for <code>SOCKET</code>. The token is still required.</p>
+      <pre class="commands"><code><b>lorebin</b> project <span class="option">--join</span> unix:<var>SOCKET</var></code></pre>
       <p>Use <code>--listen unix:PATH</code> to choose a shorter socket path. You can forward a socket over SSH too. Run the first command on a client that can reach the host, or the second on a host that can reach the client. Choose an unused socket path on the client.</p>
-      <pre class="commands"><code><b>ssh</b> <span class="option">-N -L</span> /tmp/lorebin.sock:<var>CHECKOUT</var>/.lorebin/state/serve.sock <var>HOST</var></code></pre>
-      <pre class="commands"><code><b>ssh</b> <span class="option">-N -R</span> /tmp/lorebin.sock:<var>CHECKOUT</var>/.lorebin/state/serve.sock <var>CLIENT</var></code></pre>
+      <pre class="commands"><code><b>ssh</b> <span class="option">-N -L</span> /tmp/lorebin.sock:<var>SOCKET</var> <var>HOST</var></code></pre>
+      <pre class="commands"><code><b>ssh</b> <span class="option">-N -R</span> /tmp/lorebin.sock:<var>SOCKET</var> <var>CLIENT</var></code></pre>
       <p>In either case, the client joins with <code>lorebin project --join unix:/tmp/lorebin.sock</code>.</p>
       <h3 id="roles">Choose a role</h3>
       <p>Each role includes the permissions above it. Use <code>policy --revoke dana</code> to remove access. Granting access again replaces the previous token.</p>
@@ -621,7 +621,7 @@ The first patch dropped row 1,001.</code></pre>
 <b>lorebin</b> list <span class="option">--drafts</span></code></pre>
       <pre class="commands"><code><b>lorebin</b> add <var>DRAFT</var> <span class="option">--inbox</span></code></pre>
       <p>When you join a host, Lorebin also saves local records that differ from the host's copies as drafts. Check <code>lorebin list --drafts</code> for unpublished work. If the record changes on the host after you draft an edit, publishing stops and keeps your draft.</p>
-      <p><code>lorebin sync</code> refreshes your snapshot. Use <code>project --leave</code> to leave the host and keep your drafts. To back up the host, stop the service and copy all of <code>.lorebin/</code>. After restoring a backup, start the service once with <code>serve --restore</code> to invalidate old claims.</p>
+      <p><code>lorebin sync</code> refreshes your snapshot. Use <code>project --leave</code> to leave the host and keep your drafts.</p>
 
       <h2 id="connect">Connect projects</h2>
       <p>Connect two projects to search their records together. Replace <code>PROJECT</code> with the other project's name from <code>lorebin project --list</code> and <code>QUESTION</code> with your search terms. The <code>--connect</code> option also accepts a path.</p>
@@ -629,7 +629,7 @@ The first patch dropped row 1,001.</code></pre>
 <b>lorebin</b> project <span class="option">--connect</span> <var>PROJECT</var>
 <b>lorebin</b> project <span class="option">--connections</span>
 <b>lorebin</b> recall <span class="option">--connected</span> <span class="option">--brief</span> <span class="string">"QUESTION"</span></code></pre>
-      <p>The connection goes one way and belongs to this checkout. Lorebin saves it in <code>.lorebin/connections</code>, which Git ignores. Text and file lookups start locally. Use <code>project --scope connected</code> to include direct connections by default or <code>recall --local</code> to check only this checkout. Line, subject and run lookups stay local.</p>
+      <p>The connection goes one way and belongs to this checkout. Lorebin saves the connection and its description in <code>lorebin.sqlite</code>. A new clone starts with no connections. Text and file lookups start locally. Use <code>project --scope connected</code> to include direct connections by default or <code>recall --local</code> to check only this checkout. Line, subject and run lookups stay local.</p>
       <p>Use <code>recall --project PROJECT "QUESTION"</code> to limit the search to one project. Use <code>--global</code> to include every registered project. Open a result with <code>lorebin show PROJECT/ID</code>. Check the workload and reproduce important results locally before relying on them.</p>
       <p>Project names come from directory names. For duplicates, Lorebin tries including the parent directory. Use the full project ID to resolve any remaining ambiguity. A connected lookup can skip projects. Check <code>.result.coverage</code> in JSON before treating an empty search as conclusive.</p>
       <h3 id="uses">Describe a dependency</h3>
@@ -710,19 +710,21 @@ The first patch dropped row 1,001.</code></pre>
       </table>
 
       <h2 id="files">Files and names</h2>
-      <p>The <code>.lorebin/</code> directory stores records and local coordination state. Open tasks and completed work use the same files, so links keep working when a task closes or reopens.</p>
+      <p>The <code>.lorebin/</code> directory contains the files you can share through Git. Open tasks and completed work use the same files, so links keep working when a task closes or reopens.</p>
       <table>
         <thead><tr><th>Path</th><th>Contents</th><th>In Git</th></tr></thead>
         <tbody>
           <tr><td><code>records/<wbr><var>ID</var>/<wbr>RECORD.md</code></td><td>One record. Attachments sit beside it.</td><td>Yes</td></tr>
           <tr><td><code>id</code></td><td>The project's ID.</td><td>Yes</td></tr>
-          <tr><td><code>connections</code></td><td>The projects this checkout connects to and what it uses from them.</td><td>No</td></tr>
-          <tr><td><code>cache/</code></td><td>The search index. <code class="nowrap">lorebin sync</code> rebuilds it.</td><td>No</td></tr>
-          <tr><td><code>state/</code></td><td>Claims, drafts, saved revisions and access rules.</td><td>No</td></tr>
+          <tr><td><code>forked-from</code></td><td>The original project ID after <code>project --fork</code>.</td><td>Yes, if present</td></tr>
         </tbody>
       </table>
-      <p>Lorebin also keeps a small registry of the projects on your machine. It holds their locations and the suggestions sent between them, and it is stored in <code>~/.local/share/lorebin/</code> on macOS and Linux and in <code>%LOCALAPPDATA%\lorebin\</code> on Windows.</p>
-      <p>To back up a project, copy the whole <code>.lorebin/</code> directory while nothing is writing to it. Only <code>cache/</code> can be thrown away.</p>
+      <p>All projects share two databases in <code>$XDG_DATA_HOME/lorebin/</code>. The default is <code>~/.local/share/lorebin/</code> on macOS and Linux and <code>%LOCALAPPDATA%\lorebin\</code> on Windows.</p>
+      <ul>
+        <li><code>lorebin.sqlite</code> stores project locations, names, preferences, connections, inbox suggestions, drafts, saved revisions, claims, retry receipts and access rules. Keep this file. The Markdown alone cannot restore this data.</li>
+        <li><code>index.sqlite</code> stores search indexes and cached rankings. Lorebin keeps each checkout's results separate because branches may have different records. Run <code>lorebin sync</code> to rebuild the current checkout's index.</li>
+      </ul>
+      <p>Lorebin does not import local data from the old registry or checkout databases. Existing Markdown records remain readable. Run <code>lorebin sync</code> to index them.</p>
       <h3 id="record-format">Read the Markdown</h3>
       <p>Use <code>lorebin show ID --format markdown</code> to see the file. The header includes the type and creation time. A task records its status and uses the permanent IDs of related records for links.</p>
       <p>You can edit the body in a text editor. Preserve the original <code>CREATED</code> value, use <code>timeline</code> for actions and run <code>lorebin sync</code> after manual edits. Place attachments beside <code>RECORD.md</code> and link to them by file name. Removing the record deletes them too, and Lorebin keeps no copy.</p>

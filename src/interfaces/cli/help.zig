@@ -423,7 +423,7 @@ const project = page("Show this checkout or choose a project action.", "project"
     .{ "--discover DIR", "Register checkouts below a directory" },
     .{ "--prefer DIR", "Select the checkout for external reads" },
     .{ "--forget DIR", "Unregister a checkout and preserve its files" },
-    .{ "--connections", "List suggested and enabled projects" },
+    .{ "--connections", "List projects connected to this checkout" },
     .{ "--connect PROJECT", "Connect by slug, ID or path such as ./lib" },
     .{ "-m, --message TEXT", "With --connect, say what this project uses from it" },
     .{ "--disconnect PROJECT", "Disable a direct connection" },
@@ -447,10 +447,10 @@ const project = page("Show this checkout or choose a project action.", "project"
     \\when they change it. '--connections' shows what this project uses
     \\and what it provides.
     \\
-    \\Connections are private to this checkout. Lorebin saves them in
-    \\.lorebin/connections and ignores that file in Git. Entries copied
-    \\from another checkout are suggestions until you connect them.
-    \\Commit .lorebin/id so checkouts share this identity.
+    \\Commit .lorebin/id so checkouts share an identity and local inbox.
+    \\Lorebin saves checkout connections, drafts and project settings
+    \\in lorebin.sqlite in your user data directory. Search data and
+    \\rankings live in index.sqlite. Run 'lorebin sync' to rebuild them.
     \\
     \\Examples:
     \\  lorebin project --init
@@ -796,7 +796,7 @@ pub fn command(cmd: Command) Page {
             \\  lorebin timeline parser --start ACTION --tool zig=0.18.0
             \\  lorebin timeline parser --complete ACTION --note NOTE
         ),
-        .serve => page("Share a project with other machines.", "serve [--listen IP:PORT|unix[:PATH]] [--restore]", &.{}, "Listens on loopback by default. Use --listen unix:PATH to listen on a Unix\nsocket that only your user can open. Plain unix selects\n.lorebin/state/serve.sock. Grant credentials with policy --grant before\nconnecting. Use --restore only when bringing a restored backup online to\ninvalidate prior leases.\n\nExamples:\n  lorebin serve --listen 127.0.0.1:7474\n  lorebin serve --listen unix"),
+        .serve => page("Share a project with other machines.", "serve [--listen IP:PORT|unix[:PATH]] [--restore]", &.{}, "Listens on loopback by default. Use --listen unix:PATH to listen on a Unix\nsocket that only your user can open. Plain unix selects\nPROJECT_ID.sock in your Lorebin data directory. Grant credentials with\npolicy --grant before connecting. Use --restore only when bringing a\nrestored backup online to invalidate prior leases.\n\nExamples:\n  lorebin serve --listen 127.0.0.1:7474\n  lorebin serve --listen unix"),
         .completion => page("Generate a shell completion script.", "completion " ++ choices(commands.Shell, "|"), &.{
             .{ "--line TEXT", "Print suggestions for a partly typed command" },
         },

@@ -72,7 +72,6 @@ test "a reader cannot claim work and a joined mirror cannot act as the local que
         const state = try lorebin.storage.State.open(p);
         defer state.close();
         try state.set("url", "http://localhost");
-        try state.dir.writeFile(p.io, .{ .sub_path = "joined", .data = "1\n" });
     }
     try testing.expectError(error.AccessDenied, lorebin.Queue.open(p, null, reader));
     try testing.expectError(error.AccessDenied, lorebin.Project.open(p.arena, p.io, p.path, false));

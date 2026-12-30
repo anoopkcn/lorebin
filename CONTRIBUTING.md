@@ -45,7 +45,7 @@ The overview value is a `lorebin.Overview.Result`. To include local drafts, call
 
 Use `storage.Policy.load(state)` to read the current `Policy.Result`. For automatic acceptance, `Policy.loadDelegation(state)` reads the configured criteria. Pass those criteria, the project, the sender and the proposed record to `Policy.allows`. It returns false for ineligible records, likely duplicates and broken references. Read errors propagate to the caller.
 
-Use `project.checkout()` to borrow the open directories for filesystem and index operations. The handle is valid until the project closes. To find out how a peer uses the project, call `registry.usedBy(peer_id, project.id)`. It returns the description the peer saved in its private connections file, or `null` if the peer is unavailable or has no description.
+Use `project.checkout()` to borrow the open directories for filesystem and index operations. The handle is valid until the project closes. To find out how a peer uses the project, call `registry.usedBy(peer_id, project.id)`. It returns the description saved for the peer checkout in `lorebin.sqlite`, or `null` if the peer is unavailable or has no description.
 
 Use `project.read(id)` for a published record. If you already have the Markdown, use `Record.parseStored` and pass `null` for the revision to compute it from the bytes. A missing creation action or a task status that disagrees with the timeline returns `InvalidRecord`. Use `Record.parse` for input that may still be awaiting publication.
 
@@ -89,11 +89,15 @@ The v4 API changes how you save work for a claim and check a removal. To save a 
 
 Shared projects now use the `/v4/project` endpoint, and CLI JSON reports version 4. Upgrade a host together with its clients. A v4 client returns `HostVersion` if the host does not serve that endpoint.
 
-Opening a writable queue migrates v2 claims, reports and retry receipts. Existing claim IDs stay valid. A read-only session can inspect v2 state without migrating it. Use `Project.fork` to give an initialized checkout a new identity.
+All checkouts share `lorebin.sqlite` for persistent state and `index.sqlite` for search indexes and rankings. Set `XDG_DATA_HOME` to a temporary directory when testing. The project ID groups suggestions across checkouts. Each checkout has its own queue and drafts. Use `Project.fork` to give an initialized checkout a new identity.
+
+The storage API no longer exposes `State.dir` or the contents of a checkout's connections file. Replace `Connections.save` with `Connections.set(project, target_id, description, enabled)`. Enabling a connection returns its saved description. Pass `null` to keep the current description. Disabling a connection removes its description and returns `null`. Writes to a read-only project fail with `ReadOnly`.
+
+For low-level index access, pass `project.checkout()` before the path and mode to `search.sync.open` and `search.sync.begin`. Use `search.sync.cachePath(project)` for the path. Both calls start a transaction for the checkout. Only `.create` can add a missing checkout to the index. The caller must commit any changes and close the SQLite handle. Use `open` to check the `pending` flag before reading. If set, call `search.sync.refresh` after closing the handle to recover from an interrupted save.
 
 Pass a typed `lorebin.commands.Action` and an optional request ID to `queue.execute`. Repeating a write with the same actor, ID and payload returns the original receipt. Changing the payload returns `KeyReused`. Keep the original command, including its revision and any verification data, until you have the receipt.
 
-The CLI lists supported operations in `lorebin help COMMAND --json` under `.result.retryable_operations`. For a keyed direct add, edit, removal or finish, it saves the prepared command in the checkout's ignored `.lorebin/state` database before dispatch. That data can include record text and file observations. Supply the same arguments and standard input in the same checkout as the same actor. A changed input under a saved key returns `KeyReused`. A host restore retires old receipt keys. If an offline error reports `.error.retryable` as false, inspect the current state before writing again.
+The CLI lists supported operations in `lorebin help COMMAND --json` under `.result.retryable_operations`. For a keyed direct add, edit, removal or finish, it saves the prepared command in `lorebin.sqlite` for that checkout before dispatch. That data can include record text and file observations. Supply the same arguments and standard input in the same checkout as the same actor. A changed input under a saved key returns `KeyReused`. A host restore retires old receipt keys. If an offline error reports `.error.retryable` as false, inspect the current state before writing again.
 
 ## Check the design
 

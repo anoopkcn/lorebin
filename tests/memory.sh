@@ -57,7 +57,7 @@ git commit -qm 'Set the initial retry limit'
     "$bin" recall --expand --brief violet --json | jq -e '.result.leads[0] | .record.id and .passage==null' >/dev/null
     "$bin" recall --expand --max-bytes 27 violet --json | jq -e '.result.leads[0] | .record.id and .passage==null' >/dev/null
     "$bin" recall --expand --max-bytes 1 violet --json | jq -e '.result | .matches==[] and (has("leads")|not)' >/dev/null
-    mv .lorebin/cache "$tmp/expand-cache"
+    mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/expand-cache"
     "$bin" --read-only recall --expand violet --json | cmp - expanded
     test ! -e .lorebin/cache
     "$bin" sync >/dev/null

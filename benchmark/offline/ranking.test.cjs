@@ -3,6 +3,7 @@ const {execFileSync} = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 const {test} = require('node:test')
+const {DatabaseSync} = require('node:sqlite')
 const {initProject, writeRecord, filler} = require('./cases.cjs')
 const {withTemp} = require('./run.cjs')
 const {environment} = require('./methods.cjs')
@@ -17,32 +18,32 @@ function fixture(home, count) {
   initProject(cwd)
   for (let i = 1; i <= count; i++) writeRecord(cwd, filler(i), i)
   run('sync')
-  return {cwd, cache: path.join(cwd, '.lorebin/cache'), run, recall}
+  return {cwd, file: path.join(env.XDG_DATA_HOME, 'lorebin', 'index.sqlite'), run, recall}
 }
 
-test('reading an older index leaves it untouched until sync enables ranking reuse', () => withTemp(home => {
-  const {DatabaseSync} = require('node:sqlite')
-  const {cache, run, recall} = fixture(home, 1)
-  const file = path.join(cache, 'index.sqlite')
+test('a read-only search leaves an outdated index untouched until sync replaces it', () => withTemp(home => {
+  const {file, run, recall} = fixture(home, 1)
   const db = new DatabaseSync(file)
+  db.exec('PRAGMA user_version = 25')
+  db.close()
+  const snapshot = fs.readFileSync(file)
+  const first = recall('trial', '--read-only')
+  assert.equal(JSON.parse(first).result.matches[0].record.id, filler(1).id)
+  assert.deepEqual(fs.readFileSync(file), snapshot)
+  run('sync')
+  const rebuilt = new DatabaseSync(file, {readOnly: true})
   try {
-    db.exec('DROP TABLE generation; PRAGMA user_version = 25')
-    const snapshot = fs.readFileSync(file)
-    const first = recall('trial', '--read-only')
-    assert.equal(JSON.parse(first).result.matches[0].record.id, filler(1).id)
-    assert.equal(recall('trial'), first)
-    assert.deepEqual(fs.readFileSync(file), snapshot)
-    run('sync')
-    assert.equal(db.prepare('SELECT length(token) AS size FROM generation').get().size, 16)
+    assert.equal(rebuilt.prepare('SELECT length(token) AS size FROM i1_generation').get().size, 16)
     assert.equal(recall('trial'), first)
   } finally {
-    db.close()
+    rebuilt.close()
   }
 }))
 
 test('local recall reuses only rankings for this query and index snapshot', () => withTemp(home => {
-  const {cwd, cache, run, recall} = fixture(home, 1120)
-  const slots = () => fs.readdirSync(cache).filter(name => name.startsWith('recall-'))
+  const {cwd, file: index, run, recall} = fixture(home, 1120)
+  const db = new DatabaseSync(index)
+  const slots = () => db.prepare('SELECT rowid, body FROM rankings').all()
   const question = 'worker trial memory network Slack'
   const first = recall(question, '--expand', '--read-only')
   assert.deepEqual(slots(), [])
@@ -50,19 +51,17 @@ test('local recall reuses only rankings for this query and index snapshot', () =
   assert(result.weak && result.unmatched.includes('Slack') && result.leads.length)
   assert.equal(recall(question, '--expand'), first)
   assert.equal(slots().length, 1)
-  const slot = path.join(cache, slots()[0])
-  const plan = fs.readFileSync(slot)
+  const slot = slots()[0]
+  const plan = Buffer.from(slot.body)
   assert(!plan.includes('Slack'))
   assert(!plan.includes(result.matches[0].record.title))
-  fs.utimesSync(slot, 1, 1)
-  const saved = fs.statSync(slot).mtimeMs
   assert.equal(recall(question, '--expand'), first)
-  assert.equal(fs.statSync(slot).mtimeMs, saved)
-  fs.writeFileSync(slot, plan.subarray(0, plan.length - 1))
+  assert.deepEqual(slots(), [slot])
+  db.prepare('UPDATE rankings SET body=?').run(plan.subarray(0, plan.length - 1))
   assert.equal(recall(question, '--expand', '--read-only'), first)
-  assert.equal(fs.statSync(slot).size, plan.length - 1)
+  assert.equal(slots()[0].body.length, plan.length - 1)
   assert.equal(recall(question, '--expand'), first)
-  assert.deepEqual(fs.readFileSync(slot), plan)
+  assert.deepEqual(Buffer.from(slots()[0].body), plan)
   for (const flags of [['--titles'], ['--brief'], ['--limit', '7'], ['--expand', '--max-bytes', '120'], ['--max-bytes', '0']]) {
     const expected = recall(question, ...flags, '--read-only')
     assert.equal(recall(question, ...flags), expected)
@@ -84,7 +83,8 @@ test('local recall reuses only rankings for this query and index snapshot', () =
   assert(facts.length && facts.every(match => match.record.type === 'fact'))
   const file = path.join(cwd, '.lorebin/records', id, 'RECORD.md')
   fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replaceAll('Slack', 'email'))
-  fs.writeFileSync(path.join(cache, 'index.pending'), '')
+  db.exec('UPDATE partitions SET pending=1')
+  db.close()
   const refreshed = JSON.parse(recall(question, '--expand')).result
   assert(refreshed.weak && refreshed.unmatched.includes('Slack'))
   assert.deepEqual(JSON.parse(recall(question, '--expand')).result, refreshed)

@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 bin=$(realpath "$1")
-tmp=$(mktemp -d)
+tmp=$(mktemp -d /tmp/lorebin-coordination.XXXXXXXX)
 pid=
 cleanup() {
     if [ -n "$pid" ]; then
@@ -122,7 +122,7 @@ reject 2 local_bin show "$t" --trace --full
 grep -Fq 'lorebin show --help' err
 reject 1 local_bin claim "$claim" --renew --agent wrong
 local_bin claim "$claim" --renew --agent "$owner" --lease 60 >/dev/null
-mv local/.lorebin/cache old-index
+mv "$XDG_DATA_HOME/lorebin/index.sqlite" old-index
 local_bin sync >/dev/null
 reject 4 local_bin claim "$t"
 local_bin claim "$claim" --release --agent "$owner" --reason "Switching machines" >/dev/null
@@ -589,5 +589,5 @@ reject 1 host serve --listen unix:host.sock
 test "$(cat host.sock)" = keep
 listen=unix
 start
-test -S host/.lorebin/state/serve.sock
+test -S "$XDG_DATA_HOME/lorebin/$(cat host/.lorebin/id).sock"
 stop

@@ -10,6 +10,8 @@ io: std.Io,
 path: Str,
 root: Dir,
 meta: Dir,
+environment: ?*const std.process.Environ.Map = null,
+id: Str = "",
 
 pub fn stamp(p: Checkout) !Str {
     switch (builtin.os.tag) {
@@ -41,5 +43,53 @@ pub fn withoutDevice(key: Str) Str {
 }
 
 pub fn sameCheckout(a: Str, b: Str) bool {
-    return mem.eql(u8, withoutDevice(a), withoutDevice(b));
+    return mem.eql(u8, owner(a), owner(b));
+}
+
+fn variable(env: ?*const std.process.Environ.Map, comptime name: [:0]const u8) ?Str {
+    if (env) |map| return map.get(name);
+    return mem.span(std.c.getenv(name) orelse return null);
+}
+
+pub fn dataPath(arena: mem.Allocator, env: ?*const std.process.Environ.Map) !Str {
+    const data = variable(env, "XDG_DATA_HOME") orelse "";
+    const base = if (Dir.path.isAbsolute(data)) data else if (builtin.os.tag == .windows)
+        variable(env, "LOCALAPPDATA") orelse return error.MissingHome
+    else
+        try Dir.path.join(arena, &.{ variable(env, "HOME") orelse return error.MissingHome, ".local/share" });
+    if (!Dir.path.isAbsolute(base)) return error.MissingHome;
+    return Dir.path.join(arena, &.{ base, "lorebin" });
+}
+
+pub fn openDirectory(io: std.Io, path: Str, create: bool) !Dir {
+    const options: Dir.OpenOptions = .{ .follow_symlinks = false };
+    if (!create) return Dir.cwd().openDir(io, path, options);
+    return Dir.cwd().createDirPathOpen(io, path, .{
+        .open_options = options,
+        .permissions = if (@hasDecl(Dir.Permissions, "fromMode")) .fromMode(0o700) else .default_dir,
+    });
+}
+
+pub fn directory(p: Checkout, create: bool) !Dir {
+    const path = if (builtin.is_test and p.environment == null)
+        try Dir.path.join(p.arena, &.{ p.path, "user-data" })
+    else
+        try dataPath(p.arena, p.environment);
+    return openDirectory(p.io, path, create);
+}
+
+pub fn database(p: Checkout, comptime name: Str, create: bool) ![:0]const u8 {
+    const dir = try p.directory(create);
+    defer dir.close(p.io);
+    const path = try dir.realPathFileAlloc(p.io, ".", p.arena);
+    return p.arena.printSentinel("{s}/" ++ name ++ ".sqlite", .{path}, 0);
+}
+
+pub fn storageKey(p: Checkout) !Str {
+    return owner(try p.stamp());
+}
+
+pub fn owner(key: Str) Str {
+    if (builtin.os.tag == .linux and mem.countScalar(u8, key, ':') == 3) return key;
+    return withoutDevice(key);
 }

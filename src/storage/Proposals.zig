@@ -47,7 +47,7 @@ pub fn select(s: State, actor: Principal, r: Command.Suggestions, include_body: 
 }
 
 fn logEvent(s: State, actor: Principal, id: Str, name: Str, message: ?Str, section: ?Str) !void {
-    try s.write("INSERT INTO events VALUES(?,?,?,?,?,?)", .{ id, actor.name, name, message, section, s.now() });
+    try s.write("INSERT INTO events(proposal,actor,event,message,section,created) VALUES(?,?,?,?,?,?)", .{ id, actor.name, name, message, section, s.now() });
 }
 
 pub fn submit(s: State, actor: Principal, body: Str) !Reply {
@@ -57,7 +57,7 @@ pub fn submit(s: State, actor: Principal, body: Str) !Reply {
     try p.validateLinks(rec);
     const id = try s.id("s-");
     try logEvent(s, actor, id, "suggest", null, null);
-    try s.write("INSERT INTO proposals VALUES(?,?,?,'pending',NULL,NULL)", .{ id, actor.name, body });
+    try s.write("INSERT INTO proposals(id,actor,body,status,record,reason) VALUES(?,?,?,'pending',NULL,NULL)", .{ id, actor.name, body });
     return .{ .id = id };
 }
 

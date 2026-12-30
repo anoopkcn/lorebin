@@ -282,18 +282,43 @@ pub const sql_query = struct {
     pub fn run(project: Project, text: Str) !Result {
         if (std.mem.findScalar(u8, text, 0) != null or !std.unicode.utf8ValidateSlice(text))
             return invalid("Expected UTF-8 SQL without NUL bytes.");
-        const statement = try project.arena.dupeSentinel(u8, text, 0);
         const db = sync.openSnapshot(project) catch |err| switch (err) {
             error.FileNotFound, error.NotDir, error.SymLinkLoop, error.CorruptIndex, error.IndexFailed => return error.NoQueryIndex,
             else => return err,
         };
         defer _ = sql.sqlite3_close(db);
-        return read(db, project.arena, statement);
+        return read(db, project.arena, try sqlite.Partition.get(db).?.qualify(project.arena, text));
     }
 
-    fn authorize(_: ?*anyopaque, action: c_int, name: [*c]const u8, arg: [*c]const u8, _: [*c]const u8, _: [*c]const u8) callconv(.c) c_int {
+    const Scope = struct {
+        part: *const sqlite.Partition,
+        foreign: std.ArrayList(Str) = .empty,
+
+        fn init(db: *sql.sqlite3, arena: std.mem.Allocator) !Scope {
+            var scope = Scope{ .part = sqlite.Partition.get(db).? };
+            const q = try sqlite.prepare(db, "SELECT name FROM sqlite_schema WHERE type IN ('table','view')");
+            defer _ = sql.sqlite3_finalize(q);
+            while (try sqlite.step(q)) {
+                const name = try sqlite.column(q, 0);
+                if (!std.mem.startsWith(u8, name, scope.part.prefix)) try scope.foreign.append(arena, try arena.dupe(u8, name));
+            }
+            return scope;
+        }
+    };
+
+    fn authorize(context: ?*anyopaque, action: c_int, name: [*c]const u8, arg: [*c]const u8, schema: [*c]const u8, _: [*c]const u8) callconv(.c) c_int {
         switch (action) {
-            sql.SQLITE_READ, sql.SQLITE_SELECT, sql.SQLITE_RECURSIVE, sql.SQLITE_FUNCTION => return sql.SQLITE_OK,
+            sql.SQLITE_READ => {
+                const scope: *const Scope = @ptrCast(@alignCast(context.?));
+                if (name == null) return sql.SQLITE_DENY;
+                const table = std.mem.span(name);
+                if (std.ascii.startsWithIgnoreCase(table, scope.part.prefix)) return sql.SQLITE_OK;
+                if (schema == null and !std.ascii.startsWithIgnoreCase(table, "sqlite_")) {
+                    for (scope.foreign.items) |other| if (std.ascii.eqlIgnoreCase(table, other)) return sql.SQLITE_DENY;
+                    return sql.SQLITE_OK;
+                }
+            },
+            sql.SQLITE_SELECT, sql.SQLITE_RECURSIVE, sql.SQLITE_FUNCTION => return sql.SQLITE_OK,
             sql.SQLITE_PRAGMA => {
                 const pragma = std.mem.span(name);
                 for ([_]Str{ "table_list", "table_info", "table_xinfo", "index_list", "index_info", "index_xinfo", "foreign_key_list" }) |allowed| {
@@ -325,7 +350,9 @@ pub const sql_query = struct {
     fn read(db: *sql.sqlite3, arena: std.mem.Allocator, text: [:0]const u8) !Result {
         const expected = "Expected one read-only SQL statement.";
         try sqlite.exec(db, "PRAGMA query_only = ON");
-        try sqlite.check(sql.sqlite3_set_authorizer(db, authorize, null));
+        var scope = try Scope.init(db, arena);
+        try sqlite.check(sql.sqlite3_set_authorizer(db, authorize, &scope));
+        defer _ = sql.sqlite3_set_authorizer(db, null, null);
         var prepared: ?*sql.sqlite3_stmt = null;
         var tail: [*c]const u8 = null;
         const prep = sql.sqlite3_prepare_v2(db, text.ptr, -1, &prepared, &tail);
@@ -341,7 +368,7 @@ pub const sql_query = struct {
         const columns = try arena.alloc(Str, @intCast(count));
         for (columns, 0..) |*name, i| {
             const ptr = sql.sqlite3_column_name(stmt, @intCast(i)) orelse return error.OutOfMemory;
-            name.* = try arena.dupe(u8, std.mem.span(ptr));
+            name.* = try arena.dupe(u8, scope.part.logicalName(std.mem.span(ptr)));
         }
         var rows: std.ArrayList([]const std.json.Value) = .empty;
         while (true) {

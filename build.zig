@@ -52,6 +52,7 @@ pub fn build(b: *std.Build) void {
         "tests/temporal.sh",
         "tests/completion.sh",
         "tests/coordination.sh",
+        "tests/storage.sh",
         "tests/lifecycle.sh",
         "tests/smoke.sh",
         "tests/cli.sh",

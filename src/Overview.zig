@@ -360,10 +360,7 @@ test "review selection agrees across overview, ready list and claims with and wi
     const attention: Command.Query = .{ .overview = .{ .needs_me = true, .tag = "demo" } };
     const poll: Command.Mutation = .{ .claim = .{ .review = true } };
     for ([_]bool{ true, false }) |indexed| {
-        if (!indexed) {
-            try p.meta.deleteTree(p.io, "cache");
-            try p.meta.writeFile(p.io, .{ .sub_path = "cache", .data = "" });
-        }
+        if (!indexed) try tmp.blockIndex();
         try testing.expectEqual(0, (try alice.query(ready)).items.len);
         try testing.expectEqual(0, (try alice.query(attention)).overview.?.items.tasks.len);
         try testing.expectEqual(0, (try reader.query(attention)).overview.?.items.tasks.len);

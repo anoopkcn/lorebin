@@ -34,7 +34,7 @@ access: ?Access = null,
 observing: bool = false,
 
 pub fn checkout(p: Project) @import("Checkout.zig") {
-    return .{ .arena = p.arena, .io = p.io, .path = p.path, .root = p.root, .meta = p.meta };
+    return .{ .arena = p.arena, .io = p.io, .path = p.path, .root = p.root, .meta = p.meta, .id = p.id, .environment = if (p.access) |a| a.environment else null };
 }
 
 pub fn readOnlyEnv(env: *const std.process.Environ.Map) bool {
@@ -61,15 +61,13 @@ pub fn openWith(arena: mem.Allocator, io: Io, selected: ?Str, create: bool, acce
     var p = try openUnchecked(arena, io, selected, create);
     errdefer p.close();
     p.access = access;
-    if (p.meta.statFile(io, "state/pending", .{ .follow_symlinks = false })) |_| {
+    const flags = try @import("State.zig").flags(p);
+    if (flags.pending) {
         const state = try @import("State.zig").open(p);
         defer state.close();
         try @import("Writer.zig").recover(state, null);
-    } else |err| if (err != error.FileNotFound) return err;
-    _ = p.meta.statFile(io, "state/joined", .{ .follow_symlinks = false }) catch |err| switch (err) {
-        error.FileNotFound => return p,
-        else => return err,
-    };
+    }
+    if (!flags.joined) return p;
     const handler = access orelse return error.AccessDenied;
     try handler.check(p, handler.environment);
     return p;
@@ -91,14 +89,7 @@ pub fn openUnchecked(arena: mem.Allocator, io: Io, selected: ?Str, create: bool)
             else => return err,
         };
         errdefer meta.close(io);
-        if (create) {
-            try meta.createDirPath(io, "records");
-            meta.writeFile(io, .{
-                .sub_path = ".gitignore",
-                .data = "/cache/\n/connections\n",
-                .flags = .{ .exclusive = true },
-            }) catch |err| if (err != error.PathAlreadyExists) return err;
-        }
+        if (create) try meta.createDirPath(io, "records");
         const id = try readId(arena, io, meta, path, "id") orelse blk: {
             if (!create) return error.MissingProjectId;
             const candidate = try randomId(arena, io, "p-", project_id_len);
@@ -238,7 +229,7 @@ pub fn publish(p: Project, registry: ?Registry, reserved: ?Str, text: Str) !Reco
 }
 
 pub fn lockSlug(p: Project, registry: ?Registry, id: Str, slug: Str) !Io.File {
-    const guard = try p.lockInCache("slugs.lock");
+    const guard = if (@import("builtin").os.tag == .windows) try p.lockInDataDir("slugs.lock") else try p.meta.openFile(p.io, "id", .{ .lock = .exclusive, .follow_symlinks = false });
     errdefer guard.close(p.io);
     const owner = for (try p.byReference(slug)) |record| {
         if (!mem.eql(u8, record.id, id) and mem.eql(u8, record.slug orelse "", slug)) break record.id;
@@ -441,8 +432,8 @@ fn readAll(arena: mem.Allocator, io: Io, file: Io.File, buffer: []u8) ![]u8 {
     return list.items;
 }
 
-fn lockInCache(p: Project, name: Str) !Io.File {
-    const cache = try p.meta.createDirPathOpen(p.io, "cache", .{ .open_options = .{ .follow_symlinks = false } });
+fn lockInDataDir(p: Project, name: Str) !Io.File {
+    const cache = try p.checkout().directory(true);
     defer cache.close(p.io);
     return lockFile(p.io, cache, name);
 }
@@ -454,7 +445,7 @@ pub fn lockWrite(p: Project, id: ?Str) !Io.File {
         return dir.openFile(p.io, id orelse ".", .{ .lock = .exclusive, .follow_symlinks = false });
     }
 
-    return p.lockInCache(try p.arena.print("{s}.lock", .{id orelse "records"}));
+    return p.lockInDataDir(try p.arena.print("{s}.lock", .{id orelse "records"}));
 }
 
 pub fn lockFile(io: Io, cache: Dir, name: Str) !Io.File {

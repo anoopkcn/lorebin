@@ -495,10 +495,7 @@ test "graph traversal and limited subject recall agree with and without the inde
     _ = try sync.refresh(project, &.{});
     var indexed: ?Str = null;
     for ([_]bool{ true, false }) |cache| {
-        if (!cache) {
-            try project.meta.deleteTree(project.io, "cache");
-            try project.meta.writeFile(project.io, .{ .sub_path = "cache", .data = "" });
-        }
+        if (!cache) try tmp.blockIndex();
         const direct = try walk(&.{ first.id, current.id }, context, .direct, .EXTENDS, 1, 1);
         try testing.expectEqual(0, direct.matches.len);
         try testing.expectEqual(0, direct.omitted);

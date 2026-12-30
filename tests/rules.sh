@@ -85,10 +85,10 @@ third=$("$bin" add 'Alternative' --type rule --subject sender.limit --data '{"li
 jq -e --arg third "$third" '.result.matches[0].record.conflicts_with == $third' indexed >/dev/null
 "$bin" recall --broad 'Same choice' --json | jq -e --arg second "$second" --arg third "$third" '.result.matches | any(.record.id == $second and .record.conflicts_with == $third)' >/dev/null
 "$bin" show "$third" --json | jq -e --arg first "$first" --arg second "$second" '.result.record.conflicts_with | . == $first or . == $second' >/dev/null
-mv .lorebin/cache old-index
-: >.lorebin/cache
+mv "$XDG_DATA_HOME/lorebin/index.sqlite" old-index
+mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
 "$bin" recall --brief --file settings --limit 1 --json | cmp - indexed
-mv .lorebin/cache blocked
+mv "$XDG_DATA_HOME/lorebin/index.sqlite" blocked
 printf -- '- STATUS: Draft\n' >>".lorebin/records/$third/RECORD.md"
 "$bin" sync >/dev/null
 "$bin" recall --brief --file settings --json | jq -e '.result.matches[0].record.conflicts_with == null' >/dev/null

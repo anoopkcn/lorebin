@@ -29,7 +29,6 @@ pub fn openSnapshot(p: Project) !*sql.sqlite3 {
 
 pub const begin = snapshot.begin;
 pub const open = snapshot.open;
-const indexPath = snapshot.indexPath;
 
 pub const metadata = struct {
     const Statement = *sql.sqlite3_stmt;
@@ -572,9 +571,27 @@ pub const Read = struct {
     project: Project,
     db: ?*sql.sqlite3 = null,
     replacements: ?Replacements = null,
+    ranking: ?struct { slot: u8, body: Str, partition: i64 } = null,
+
+    fn cacheRanking(self: Read) !void {
+        const entry = self.ranking orelse return;
+        var db: ?*sql.sqlite3 = null;
+        defer _ = sql.sqlite3_close(db);
+        _ = try sqlite.open(&db, try cachePath(self.project), .existing);
+        try sqlite.check(sql.sqlite3_busy_timeout(db, 0));
+        const stmt = try sqlite.prepare(db.?, "INSERT OR REPLACE INTO rankings SELECT number,?,? FROM partitions WHERE number=? AND project=? AND checkout=?");
+        defer _ = sql.sqlite3_finalize(stmt);
+        try sqlite.check(sql.sqlite3_bind_int(stmt, 1, entry.slot));
+        try sqlite.check(sql.sqlite3_bind_blob(stmt, 2, entry.body.ptr, @intCast(entry.body.len), null));
+        try sqlite.check(sql.sqlite3_bind_int64(stmt, 3, entry.partition));
+        try sqlite.bind(stmt, 4, self.project.id);
+        try sqlite.bind(stmt, 5, try self.project.checkout().storageKey());
+        _ = try sqlite.step(stmt);
+    }
 
     pub fn close(self: *Read) void {
         if (self.db) |db| _ = sql.sqlite3_close(db);
+        self.cacheRanking() catch {};
         self.* = .{ .project = self.project };
     }
 
@@ -585,24 +602,24 @@ pub const Read = struct {
 
     fn acquire(self: *Read) !*sql.sqlite3 {
         const p = self.project;
-        const cache = try p.meta.openDir(p.io, "cache", .{ .follow_symlinks = false });
-        defer cache.close(p.io);
-        if (try exists(p.io, cache, "index.pending")) return error.IndexFailed;
-        return begin(try indexPath(p.checkout(), cache), .read_only);
+        const opened = try open(p.checkout(), try cachePath(p), .read_only);
+        if (!opened.pending) return opened.db;
+        _ = sql.sqlite3_close(opened.db);
+        return error.IndexFailed;
     }
 
     fn recoverIndex(self: *Read, err: anyerror) !*sql.sqlite3 {
         const mode: Mode = switch (err) {
-            error.FileNotFound, error.IndexFailed => .ensure,
+            error.FileNotFound, error.IndexFailed, error.NotDir => .ensure,
             error.CorruptIndex => .rebuild,
             else => return err,
         };
         const p = self.project;
-        if (!p.readOnly()) {
+        if (!p.readOnly() and err != error.NotDir) {
             _ = try reconcile(p, mode, &.{});
             return openSnapshot(p);
         }
-        const db = try begin(":memory:", .create);
+        const db = try begin(p.checkout(), ":memory:", .create);
         errdefer _ = sql.sqlite3_close(db);
         _ = try populate(db, p);
         try sqlite.exec(db, "PRAGMA query_only=ON");
@@ -640,9 +657,9 @@ fn reconcile(project: Project, mode: Mode, ids: []const Str) !Changes.Summary {
 }
 
 fn update(project: Project, mode: Mode, ids: []const Str) !Changes.Summary {
-    const cache = try project.meta.createDirPathOpen(project.io, "cache", .{ .open_options = .{ .follow_symlinks = false } });
+    const cache = try project.checkout().directory(true);
     defer cache.close(project.io);
-    const lock = Project.lockFile(project.io, cache, "index.lock") catch |err| switch (err) {
+    const lock = indexLock(project.io, cache) catch |err| switch (err) {
         error.AccessDenied, error.ReadOnlyFileSystem, error.PermissionDenied => null,
         else => return err,
     };
@@ -654,9 +671,9 @@ fn update(project: Project, mode: Mode, ids: []const Str) !Changes.Summary {
         }
     }
 
-    const pending = try exists(project.io, cache, "index.pending");
-    const path = try indexPath(project.checkout(), cache);
-    const opened = try open(path, if (lock == null) .read_only else .create);
+    const path = try cachePath(project);
+    const opened = try open(project.checkout(), path, if (lock == null) .read_only else .create);
+    const pending = opened.pending;
     const db = opened.db;
     defer _ = sql.sqlite3_close(db);
     const complete = !opened.created and !pending;
@@ -668,8 +685,8 @@ fn update(project: Project, mode: Mode, ids: []const Str) !Changes.Summary {
         try populate(db, current)
     else
         try refreshExisting(db, current, if (pending) &.{} else ids);
+    if (pending) try snapshot.mark(db, false);
     try sqlite.exec(db, "COMMIT");
-    if (pending and lock != null) try cache.deleteFile(project.io, "index.pending");
     return summary;
 }
 
@@ -712,43 +729,52 @@ fn populate(db: *sql.sqlite3, project: Project) !Changes.Summary {
     return summary;
 }
 
+fn indexLock(io: Io, dir: Io.Dir) !Io.File {
+    if (@import("builtin").os.tag == .windows) return Project.lockFile(io, dir, "index.lock");
+    return dir.openFile(io, ".", .{ .lock = .exclusive });
+}
+
 pub const Save = struct {
     project: Project,
-    cache: Io.Dir,
     lock: Io.File,
-    indexed: bool,
-    owns_marker: bool,
+    indexed: bool = false,
+    owns_marker: bool = false,
 
     pub fn begin(project: Project) !Save {
         const io = project.io;
-        const cache = try project.meta.createDirPathOpen(io, "cache", .{ .open_options = .{ .follow_symlinks = false } });
-        errdefer cache.close(io);
-        const lock = try Project.lockFile(io, cache, "index.lock");
+        const cache = try project.checkout().directory(true);
+        defer cache.close(io);
+        const lock = try indexLock(io, cache);
         errdefer lock.close(io);
-        const indexed = try exists(io, cache, "index.sqlite");
-        const owns_marker = indexed and !try exists(io, cache, "index.pending");
-        if (owns_marker) {
-            const file = try cache.createFile(io, "index.pending", .{ .exclusive = true });
-            file.close(io);
-        }
-        return .{ .project = project, .cache = cache, .lock = lock, .indexed = indexed, .owns_marker = owns_marker };
+        var save: Save = .{ .project = project, .lock = lock };
+        if (!try exists(io, cache, "index.sqlite")) return save;
+        const opened = snapshot.open(project.checkout(), try cachePath(project), .existing) catch |err| if (err == error.FileNotFound) return save else return err;
+        defer _ = sql.sqlite3_close(opened.db);
+        save.indexed = true;
+        save.owns_marker = !opened.pending;
+        if (save.owns_marker) try snapshot.mark(opened.db, true);
+        try sqlite.exec(opened.db, "COMMIT");
+        return save;
     }
 
     pub fn close(save: Save) void {
         save.lock.close(save.project.io);
-        save.cache.close(save.project.io);
     }
 
     pub fn clearMarker(save: Save) !void {
-        if (save.owns_marker) try save.cache.deleteFile(save.project.io, "index.pending");
+        if (!save.owns_marker) return;
+        const db = try sync.begin(save.project.checkout(), try cachePath(save.project), .existing);
+        defer _ = sql.sqlite3_close(db);
+        try snapshot.mark(db, false);
+        try sqlite.exec(db, "COMMIT");
     }
 
     pub fn finish(save: Save, change: Change) !void {
         if (!save.indexed) return;
-        const db = try sync.begin(try indexPath(save.project.checkout(), save.cache), .existing);
+        const db = try sync.begin(save.project.checkout(), try cachePath(save.project), .existing);
         defer _ = sql.sqlite3_close(db);
         try updateRecord(db, save.project.arena, change);
+        if (save.owns_marker) try snapshot.mark(db, false);
         try sqlite.exec(db, "COMMIT");
-        try save.clearMarker();
     }
 };

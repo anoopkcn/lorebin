@@ -6,7 +6,7 @@ const sqlite = @import("../storage/sqlite.zig");
 const Checkout = @import("../storage/Checkout.zig");
 const Str = []const u8;
 
-const schema_version: c_int = 26;
+const schema_version: c_int = 27;
 
 pub const Cached = struct { stamp: ?Str, revision: Str, text: Str };
 pub const Cache = []const ?Cached;
@@ -16,18 +16,11 @@ pub fn cached(checkout: Checkout, ids: []const Str) ?Cache {
 }
 
 pub fn cachePath(checkout: Checkout) ![:0]const u8 {
-    const cache = try checkout.meta.openDir(checkout.io, "cache", .{ .follow_symlinks = false });
-    defer cache.close(checkout.io);
-    return indexPath(checkout, cache);
-}
-
-pub fn indexPath(checkout: Checkout, cache: Io.Dir) ![:0]const u8 {
-    const dir = try cache.realPathFileAlloc(checkout.io, ".", checkout.arena);
-    return try checkout.arena.printSentinel("{s}/index.sqlite", .{dir}, 0);
+    return checkout.database("index", false);
 }
 
 pub fn openSnapshot(checkout: Checkout) !*sql.sqlite3 {
-    return begin(try cachePath(checkout), .read_only);
+    return begin(checkout, try cachePath(checkout), .read_only);
 }
 
 fn readCache(checkout: Checkout, ids: []const Str) !Cache {
@@ -53,11 +46,22 @@ fn readCache(checkout: Checkout, ids: []const Str) !Cache {
     return rows;
 }
 
-pub fn begin(path: [:0]const u8, mode: sqlite.Mode) !*sql.sqlite3 {
-    return (try open(path, mode)).db;
+pub fn begin(checkout: Checkout, path: [:0]const u8, mode: sqlite.Mode) !*sql.sqlite3 {
+    return (try open(checkout, path, mode)).db;
 }
 
-pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, created: bool } {
+const Opened = struct { db: *sql.sqlite3, created: bool, pending: bool = false };
+
+fn selectPartition(db: *sql.sqlite3, checkout: Checkout) !?Opened {
+    const stmt = try sqlite.prepare(db, "SELECT number,pending FROM partitions WHERE project=? AND checkout=?");
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.bindAll(stmt, .{ checkout.id, try checkout.storageKey() });
+    if (!try sqlite.step(stmt)) return null;
+    try sqlite.Partition.set(db, checkout.arena, sql.sqlite3_column_int64(stmt, 0));
+    return .{ .db = db, .created = false, .pending = sql.sqlite3_column_int(stmt, 1) != 0 };
+}
+
+pub fn open(checkout: Checkout, path: [:0]const u8, mode: sqlite.Mode) !Opened {
     var db: ?*sql.sqlite3 = null;
     errdefer _ = sql.sqlite3_close(db);
     if (!try sqlite.open(&db, path, mode)) return error.IndexFailed;
@@ -66,15 +70,23 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
         "BEGIN;"
     else
         "PRAGMA synchronous = NORMAL; BEGIN IMMEDIATE;");
-
     const ver = try sqlite.userVersion(handle);
-    if (ver == schema_version) return .{ .db = handle, .created = false };
-    if (ver == 25) {
-        if (sql.sqlite3_db_readonly(handle, "main") == 0) try addGeneration(handle);
-        return .{ .db = handle, .created = false };
+    if (ver == schema_version) {
+        if (try selectPartition(handle, checkout)) |found| return found;
+    } else {
+        if (mode != .create) return if (ver == 0 and !try sqlite.hasSchema(handle)) error.FileNotFound else error.IndexFailed;
+        if (ver != 0 or try sqlite.hasSchema(handle)) return error.CorruptIndex;
+        try sqlite.exec(handle, std.fmt.comptimePrint(
+            \\CREATE TABLE partitions(number INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT NOT NULL,checkout TEXT NOT NULL,pending INTEGER NOT NULL DEFAULT 0,UNIQUE(project,checkout));
+            \\CREATE TABLE rankings(partition INTEGER,slot INTEGER,body BLOB,PRIMARY KEY(partition,slot));
+            \\PRAGMA user_version = {d};
+        , .{schema_version}));
     }
-    if (mode != .create) return error.IndexFailed;
-    if (ver != 0 or try sqlite.hasSchema(handle)) return error.CorruptIndex;
+    if (mode != .create) return error.FileNotFound;
+    const stmt = try sqlite.prepare(handle, "INSERT INTO partitions(project,checkout) VALUES(?,?)");
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.run(stmt, .{ checkout.id, try checkout.storageKey() });
+    try sqlite.Partition.set(handle, checkout.arena, sql.sqlite3_last_insert_rowid(handle));
     try sqlite.exec(handle,
         \\CREATE VIRTUAL TABLE docs USING fts5(markdown, id, parts, tokenize='porter', content='', contentless_delete=1);
         \\CREATE VIRTUAL TABLE spelling USING fts5(words, tokenize='ascii', content='', contentless_delete=1, detail='none');
@@ -104,16 +116,15 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
         \\CREATE INDEX records_kind_status ON records(kind, status);
         \\CREATE INDEX tags_tag ON tags(tag, doc);
     );
-    try addGeneration(handle);
+    try sqlite.exec(handle, "CREATE TABLE generation(token BLOB NOT NULL); INSERT INTO generation VALUES(randomblob(16))");
     return .{ .db = handle, .created = true };
 }
 
-fn addGeneration(db: *sql.sqlite3) !void {
-    try sqlite.exec(db, std.fmt.comptimePrint(
-        \\CREATE TABLE generation(token BLOB NOT NULL);
-        \\INSERT INTO generation VALUES(randomblob(16));
-        \\PRAGMA user_version = {d};
-    , .{schema_version}));
+pub fn mark(db: *sql.sqlite3, pending: bool) !void {
+    const part = sqlite.Partition.get(db) orelse return error.IndexFailed;
+    const q = try sqlite.prepare(db, "UPDATE partitions SET pending=? WHERE number=?");
+    defer _ = sql.sqlite3_finalize(q);
+    try sqlite.run(q, .{ @intFromBool(pending), part.number });
 }
 
 pub fn lookup(ids: []const Str, id: Str, cursor: *usize) ?usize {

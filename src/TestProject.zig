@@ -24,6 +24,14 @@ pub fn close(test_project: *TestProject) void {
     test_project.tmp.cleanup();
 }
 
+pub fn blockIndex(test_project: *TestProject) !void {
+    const p = test_project.project;
+    const data = try p.checkout().directory(true);
+    defer data.close(p.io);
+    try data.deleteTree(p.io, "index.sqlite");
+    try data.createDir(p.io, "index.sqlite", .default_dir);
+}
+
 pub fn published(allocator: std.mem.Allocator, id: []const u8, text: []const u8) ![]const u8 {
     const record = try Record.parse(allocator, id, text, null);
     return (try record.withAction(allocator, try Record.Timeline.creation(allocator, record, "tester"))).text;

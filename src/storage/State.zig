@@ -13,95 +13,120 @@ const eq = sqlite.eq;
 
 project: Project,
 db: *sql.sqlite3,
-dir: Io.Dir,
 lock: ?Io.File,
 
-const schema =
-    \\CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
-    \\CREATE TABLE IF NOT EXISTS claims(id TEXT PRIMARY KEY,task TEXT NOT NULL,actor TEXT NOT NULL,number INTEGER NOT NULL,expiry INTEGER NOT NULL,status TEXT NOT NULL,revision TEXT NOT NULL,UNIQUE(task,number));
-    \\CREATE UNIQUE INDEX IF NOT EXISTS running ON claims(task) WHERE status='active';
-    \\CREATE VIEW IF NOT EXISTS attempts AS SELECT * FROM claims;
-    \\CREATE TABLE IF NOT EXISTS releases(id TEXT PRIMARY KEY,reason TEXT);
-    \\CREATE TABLE IF NOT EXISTS retired(actor TEXT,key TEXT,PRIMARY KEY(actor,key));
-    \\CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY,claim TEXT NOT NULL,revision TEXT NOT NULL,passed INTEGER NOT NULL);
-    \\CREATE TABLE IF NOT EXISTS receipts(actor TEXT,key TEXT,request TEXT,response TEXT,PRIMARY KEY(actor,key));
-    \\CREATE TABLE IF NOT EXISTS prepared(scope TEXT,key TEXT,input TEXT,command TEXT,PRIMARY KEY(scope,key));
-    \\CREATE TABLE IF NOT EXISTS intent(slot INTEGER PRIMARY KEY,body TEXT NOT NULL);
-    \\CREATE TABLE IF NOT EXISTS versions(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL,revision TEXT NOT NULL,body TEXT NOT NULL);
-    \\CREATE INDEX IF NOT EXISTS by_record ON versions(id,seq);
-    \\CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY,body TEXT NOT NULL,base TEXT,target TEXT,request TEXT NOT NULL);
-    \\CREATE TABLE IF NOT EXISTS grants(actor TEXT PRIMARY KEY,role TEXT NOT NULL,token TEXT UNIQUE NOT NULL);
-    \\CREATE TABLE IF NOT EXISTS before_join(id TEXT PRIMARY KEY,revision TEXT NOT NULL,body TEXT NOT NULL);
-    \\CREATE TABLE IF NOT EXISTS mirror(id TEXT PRIMARY KEY,revision TEXT NOT NULL);
-    \\CREATE TABLE IF NOT EXISTS events(proposal TEXT,actor TEXT,event TEXT,message TEXT,section TEXT,created INTEGER);
-    \\CREATE INDEX IF NOT EXISTS proposal_events ON events(proposal);
-    \\CREATE TABLE IF NOT EXISTS proposals(id TEXT PRIMARY KEY,actor TEXT,body TEXT,status TEXT,record TEXT,reason TEXT);
-;
+const Registry = @import("Registry.zig");
+const Table = struct {
+    name: Str,
+    columns: Str,
+    constraint: Str = "",
+    ordered: bool = false,
+};
 
-fn useClaimSchema(s: State) !void {
-    if (try s.get("SELECT name FROM sqlite_schema WHERE type='table' AND name='attempts'", .{}) == null) return;
-    if (s.project.readOnly()) return s.exec(
-        \\CREATE TEMP VIEW claims AS SELECT * FROM main.attempts;
-        \\CREATE TEMP VIEW reports AS SELECT rowid,id,attempt AS claim,revision,passed FROM main.reports;
-    );
-    errdefer s.rollback();
-    try s.exec(
-        \\BEGIN IMMEDIATE;
-        \\ALTER TABLE attempts RENAME TO claims;
-        \\ALTER TABLE reports RENAME COLUMN attempt TO claim;
-        \\UPDATE receipts SET response=json_remove(json_set(response,
-        \\  '$.claim',response->'$.attempt','$.claims',response->'$.attempts'),
-        \\  '$.attempt','$.attempts') WHERE json_type(response,'$.attempt') IS NOT NULL;
-        \\COMMIT;
-    );
+const tables = [_]Table{
+    .{ .name = "settings", .columns = "key TEXT,value TEXT NOT NULL", .constraint = ",PRIMARY KEY(owner,key)" },
+    .{ .name = "claims", .columns = "id TEXT,task TEXT NOT NULL,actor TEXT NOT NULL,number INTEGER NOT NULL,expiry INTEGER NOT NULL,status TEXT NOT NULL,revision TEXT NOT NULL", .constraint = ",PRIMARY KEY(owner,id),UNIQUE(owner,task,number)" },
+    .{ .name = "releases", .columns = "id TEXT,reason TEXT", .constraint = ",PRIMARY KEY(owner,id)" },
+    .{ .name = "retired", .columns = "actor TEXT,key TEXT", .constraint = ",PRIMARY KEY(owner,actor,key)" },
+    .{ .name = "reports", .columns = "id TEXT,claim TEXT NOT NULL,revision TEXT NOT NULL,passed INTEGER NOT NULL", .constraint = ",PRIMARY KEY(owner,id)", .ordered = true },
+    .{ .name = "receipts", .columns = "actor TEXT,key TEXT,request TEXT,response TEXT", .constraint = ",PRIMARY KEY(owner,actor,key)" },
+    .{ .name = "prepared", .columns = "scope TEXT,key TEXT,input TEXT,command TEXT", .constraint = ",PRIMARY KEY(owner,scope,key)" },
+    .{ .name = "intent", .columns = "slot INTEGER,body TEXT NOT NULL", .constraint = ",PRIMARY KEY(owner,slot)" },
+    .{ .name = "versions", .columns = "seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL,revision TEXT NOT NULL,body TEXT NOT NULL" },
+    .{ .name = "drafts", .columns = "id TEXT,body TEXT NOT NULL,base TEXT,target TEXT,request TEXT NOT NULL", .constraint = ",PRIMARY KEY(owner,id)", .ordered = true },
+    .{ .name = "grants", .columns = "actor TEXT,role TEXT NOT NULL,token TEXT NOT NULL", .constraint = ",PRIMARY KEY(owner,actor),UNIQUE(owner,token)" },
+    .{ .name = "before_join", .columns = "id TEXT,revision TEXT NOT NULL,body TEXT NOT NULL", .constraint = ",PRIMARY KEY(owner,id)" },
+    .{ .name = "mirror", .columns = "id TEXT,revision TEXT NOT NULL", .constraint = ",PRIMARY KEY(owner,id)" },
+    .{ .name = "events", .columns = "proposal TEXT,actor TEXT,event TEXT,message TEXT,section TEXT,created INTEGER", .ordered = true },
+    .{ .name = "proposals", .columns = "id TEXT,actor TEXT,body TEXT,status TEXT,record TEXT,reason TEXT", .constraint = ",PRIMARY KEY(owner,id)", .ordered = true },
+};
+
+pub const schema = blk: {
+    var ddl: [:0]const u8 = "";
+    for (tables) |t| ddl = ddl ++ "CREATE TABLE state_" ++ t.name ++ "(owner TEXT NOT NULL," ++ t.columns ++ t.constraint ++ ");";
+    break :blk ddl ++
+        "CREATE UNIQUE INDEX running ON state_claims(owner,task) WHERE status='active';" ++
+        "CREATE INDEX by_record ON state_versions(owner,id,seq);" ++
+        "CREATE INDEX proposal_events ON state_events(owner,proposal);";
+};
+
+fn localSchema(comptime writable: bool) [:0]const u8 {
+    @setEvalBranchQuota(100000);
+    comptime {
+        var ddl: [:0]const u8 = "";
+        for (tables) |t| {
+            const name = t.name;
+            var fields: Str = "";
+            var values: Str = "";
+            var updates: Str = "";
+            var columns = std.mem.splitScalar(u8, t.columns, ',');
+            while (columns.next()) |col| {
+                const field = std.mem.sliceTo(col, ' ');
+                const sep = if (fields.len == 0) "" else ",";
+                fields = fields ++ sep ++ field;
+                values = values ++ ",new." ++ field;
+                updates = updates ++ sep ++ field ++ "=new." ++ field;
+            }
+            const owner = "(SELECT key FROM local_checkout)";
+            const key = if (t.ordered) "rowid AS rowid," else "";
+            ddl = ddl ++ "CREATE TEMP VIEW " ++ name ++ " AS SELECT " ++ key ++ fields ++ " FROM state_" ++ name ++ " WHERE owner=" ++ owner ++ ";";
+            if (!writable) continue;
+            const key_field = std.mem.sliceTo(t.columns, ' ');
+            const where = " WHERE owner=" ++ owner ++ " AND " ++ if (t.ordered) "rowid=old.rowid" else key_field ++ "=old." ++ key_field;
+            const qualifier = if (std.mem.eql(u8, name, "retired") or std.mem.eql(u8, name, "receipts") or std.mem.eql(u8, name, "prepared")) " AND key=old.key" else "";
+            ddl = ddl ++ "CREATE TEMP TRIGGER put_" ++ name ++ " INSTEAD OF INSERT ON " ++ name ++ " BEGIN INSERT INTO state_" ++ name ++ " VALUES(" ++ owner ++ values ++ "); END;" ++
+                "CREATE TEMP TRIGGER change_" ++ name ++ " INSTEAD OF UPDATE ON " ++ name ++ " BEGIN UPDATE state_" ++ name ++ " SET " ++ updates ++ where ++ qualifier ++ "; END;" ++
+                "CREATE TEMP TRIGGER drop_" ++ name ++ " INSTEAD OF DELETE ON " ++ name ++ " BEGIN DELETE FROM state_" ++ name ++ where ++ qualifier ++ "; END;";
+        }
+        return ddl;
+    }
 }
 
-fn observe(p: Project) !State {
-    const dir = p.meta.openDir(p.io, "state", .{ .follow_symlinks = false }) catch |err| switch (err) {
-        error.FileNotFound => try p.meta.openDir(p.io, ".", .{}),
-        else => return err,
-    };
-    errdefer dir.close(p.io);
-    const lock = p.meta.openFile(p.io, "state/state.lock", .{ .lock = .shared, .follow_symlinks = false }) catch |err| switch (err) {
-        error.FileNotFound => null,
-        else => return err,
-    };
-    errdefer if (lock) |file| file.close(p.io);
-    var db: ?*sql.sqlite3 = null;
-    errdefer _ = sql.sqlite3_close(db);
-    if (p.meta.statFile(p.io, "state/lorebin.sqlite", .{ .follow_symlinks = false })) |_| {
-        const path = try p.arena.printSentinel("{s}/.lorebin/state/lorebin.sqlite", .{p.path}, 0);
-        if (!try sqlite.open(&db, path, .read_only)) return error.IndexFailed;
-    } else |err| {
-        if (err != error.FileNotFound) return err;
-        db = try sqlite.openMemory(schema);
-    }
-    const state = State{ .project = p, .db = db.?, .dir = dir, .lock = lock };
-    try state.useClaimSchema();
-    return state;
+pub const Flags = struct { pending: bool = false, joined: bool = false };
+
+pub fn flags(p: Project) !Flags {
+    const r = try Registry.read(p) orelse return .{};
+    defer r.close();
+    const q = try sqlite.prepare(r.db, "SELECT EXISTS(SELECT 1 FROM state_intent WHERE owner=?1), EXISTS(SELECT 1 FROM state_settings WHERE owner=?1 AND key='url')");
+    defer _ = sql.sqlite3_finalize(q);
+    try sqlite.bind(q, 1, try p.checkout().storageKey());
+    if (!try sqlite.step(q)) return error.IndexFailed;
+    return .{ .pending = sql.sqlite3_column_int(q, 0) != 0, .joined = sql.sqlite3_column_int(q, 1) != 0 };
+}
+
+pub fn lockState(p: Project, ro: bool, nonblocking: bool) !?Io.File {
+    const options: Io.Dir.OpenFileOptions = .{ .lock = if (ro) .shared else .exclusive, .lock_nonblocking = nonblocking, .follow_symlinks = false };
+    if (@import("builtin").os.tag != .windows) return try p.root.openFile(p.io, ".", options);
+    const dir = p.checkout().directory(!ro) catch |err| if (ro and err == error.FileNotFound) return null else return err;
+    defer dir.close(p.io);
+    const name = try p.arena.print("queue-{x}.lock", .{std.hash.Wyhash.hash(0, try p.checkout().storageKey())});
+    if (!ro) return try Project.lockFile(p.io, dir, name);
+    return dir.openFile(p.io, name, options) catch |err| if (err == error.FileNotFound) return null else return err;
 }
 
 pub fn open(p: Project) !State {
-    if (p.readOnly()) return observe(p);
-    const dir = try p.meta.createDirPathOpen(p.io, "state", .{ .open_options = .{ .follow_symlinks = false } });
-    errdefer dir.close(p.io);
-    dir.writeFile(p.io, .{ .sub_path = ".gitignore", .data = "*\n", .flags = .{ .exclusive = true } }) catch |err| if (err != error.PathAlreadyExists) return err;
-    const lock = try Project.lockFile(p.io, dir, "state.lock");
-    errdefer lock.close(p.io);
-    const path = try p.arena.printSentinel("{s}/.lorebin/state/lorebin.sqlite", .{p.path}, 0);
-    var db: ?*sql.sqlite3 = null;
+    const ro = p.readOnly();
+    const lock = try lockState(p, ro, false);
+    errdefer if (lock) |file| file.close(p.io);
+    const db = if (!ro) (try Registry.forProject(p)).db else if (try Registry.read(p)) |r| r.db else blk: {
+        var db: ?*sql.sqlite3 = null;
+        errdefer _ = sql.sqlite3_close(db);
+        _ = try sqlite.open(&db, ":memory:", .create);
+        try sqlite.exec(db.?, schema);
+        break :blk db.?;
+    };
     errdefer _ = sql.sqlite3_close(db);
-    if (!try sqlite.open(&db, path, .create)) return error.IndexFailed;
-    const state = State{ .project = p, .db = db.?, .dir = dir, .lock = lock };
-    try state.useClaimSchema();
-    try state.exec(schema);
-    return state;
+    const s: State = .{ .db = db, .project = p, .lock = lock };
+    try s.exec("CREATE TEMP TABLE local_checkout(key TEXT)");
+    try s.write("INSERT INTO local_checkout VALUES(?)", .{try p.checkout().storageKey()});
+    try s.exec(if (ro) comptime localSchema(false) else comptime localSchema(true));
+    if (ro) try s.exec("PRAGMA query_only=ON");
+    return s;
 }
 
 pub fn close(s: State) void {
     _ = sql.sqlite3_close(s.db);
     if (s.lock) |lock| lock.close(s.project.io);
-    s.dir.close(s.project.io);
 }
 
 pub fn exec(s: State, statement: [:0]const u8) !void {
