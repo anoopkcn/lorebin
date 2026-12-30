@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - uses: mlugg/setup-zig@v2
+      - uses: zed-industries/setup-zig@d34190b9e8551bb56b44a146e426775415a9a40f
         with:
           version: 0.17.1
       - run: zig build prototype -Doptimize=ReleaseSafe

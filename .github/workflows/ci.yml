@@ -16,7 +16,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
+      - uses: zed-industries/setup-zig@d34190b9e8551bb56b44a146e426775415a9a40f
         with:
           version: 0.17.1
       - name: Run unit and CLI tests
@@ -26,7 +26,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: mlugg/setup-zig@v2
+      - uses: zed-industries/setup-zig@d34190b9e8551bb56b44a146e426775415a9a40f
         with:
           version: 0.17.1
       - name: Build Lorebin for Windows x64
