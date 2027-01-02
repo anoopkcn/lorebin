@@ -562,6 +562,7 @@ The first patch dropped row 1,001.</code></pre>
       <p>If the status shows <code>outdated</code>, rerun <code>lorebin skill --setup</code> to update the installed skill or hook. Setup overwrites both, including any edits you made to them. It keeps the other settings in the hook file.</p>
       <p>For Claude Code, Codex and Antigravity, setup also registers a session hook that tells the agent when a checkout has records. In a standalone project, it also counts suggestions that are waiting for a review or a reply. The skill and the hook tell agents to follow approved rules or ask you before departing from one. Approve a new or changed Codex hook with <code>/hooks</code>. Use <code>--no-hook</code> to install only the skill. Pi and OpenCode receive the skill alone.</p>
       <h3 id="agent-requests">What the agent should save</h3>
+      <p>When you ask an agent to implement a change, the skill tells it to claim the matching task, verify the work and finish its claim before replying. You do not need to ask it to close the task separately. If the task requires review, the agent submits the work and reports that approval is pending. Incomplete work stays open.</p>
       <p>Before handing off substantial work, the guide asks agents to check for duplicates and save useful findings when authorized. If an open task covers the work, add findings there when editing is allowed. A separate record makes sense when someone could use it independently.</p>
       <p>When an agent may propose an item for review, it keeps the memory type and adds <code>--inbox</code>. Set <code>LOREBIN_ALLOW_WRITES=add.inbox</code> in the agent runner to allow only suggestions.</p>
       <h3 id="request-examples">Example requests</h3>
@@ -569,6 +570,7 @@ The first patch dropped row 1,001.</code></pre>
         <thead><tr><th>Request</th><th>Expected behavior with the skill</th></tr></thead>
         <tbody>
           <tr><td>Why did we choose this limit?</td><td>Read the rule, the fact and the measurement. Leave the records alone.</td></tr>
+          <tr><td>Fix the last row bug in <code>split-csv</code>.</td><td>Claim the task, fix the bug, record the test result and verify the outcome after finishing the claim.</td></tr>
           <tr><td>Save where we stopped on this task.</td><td>Update the existing task with the failed attempt and next step.</td></tr>
           <tr><td>Leave the Windows import test for the next shift.</td><td>Open a task with the next step if nobody is tracking it yet.</td></tr>
           <tr><td>Ask the team whether to test Windows imports.</td><td>Propose a task. It becomes available to claim after approval.</td></tr>

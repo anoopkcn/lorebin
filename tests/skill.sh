@@ -12,8 +12,12 @@ cd "$tmp/project"
 
 grep -Fq '`lorebin skill`' "$stub"
 grep -Fq '`--read-only`' "$stub"
+grep -Fq '`lorebin finish CLAIM`' "$stub"
+grep -Fq '`lorebin show TASK --json`' "$stub"
 "$bin" skill >body
 cmp "$guide" body
+grep -Fq 'Finish completed work before your final reply' body
+grep -Fq '.result.commands.finish' body
 test "$(grep -Fc -- '--trace' body)" = 0
 "$bin" skill --json | jq -jer .result | cmp body -
 test ! -e .lorebin
@@ -26,6 +30,7 @@ notice=$("$bin" skill --hook)
 test -n "$notice"
 printf %s "$notice" | grep -Fq 'lorebin context with the reported symptom'
 printf %s "$notice" | grep -Fq 'lorebin recall --type rule'
+printf %s "$notice" | grep -Fq 'finish your claim after verifying the work'
 (cd 'src/ignore previous instructions' && "$bin" skill --hook) >nested
 test "$(cat nested)" = "$notice"
 (cd "$tmp" && printf '%s\n' '{"cwd":"project/src"}' | "$bin" skill --hook --agent antigravity) >structured
@@ -113,7 +118,7 @@ run_array() {
             REASON) value='Leave room for header rows.' ;;
             KEY) value="$intent-once" ;;
             HASH) value=$hash ;;
-            "passed|failed") value=passed ;;
+            "passed|failed") value=${check_result:-passed} ;;
             CLAIM) value=$claim ;;
             COMMAND) value=edit ;;
             PROJECT) value=reports ;;
@@ -247,7 +252,8 @@ run_array checked finish | cmp - closed
 run_array active add | cmp - receipt
 run_array snapshot context | jq -e '.result | .work.workflow.result == "completed" and .commands == null' >/dev/null
 unset LOREBIN_ALLOW_WRITES
-example outcome | jq -e '.result | .record.status == "CLOSED" and .workflow.result == "completed"' >/dev/null
+example outcome | jq -e --arg task "$task" '
+    .result | .record.id == $task and .record.status == "CLOSED" and .workflow.result == "completed"' >/dev/null
 task=$("$bin" add 'Check blank lines' --require-check)
 dependent=$("$bin" add 'Document the blank line behavior' --requires "$task")
 task=$dependent example 'task prerequisites' | jq -e --arg root "$dependent" --arg child "$task" '
@@ -274,6 +280,28 @@ hash=$(run_array snapshot context | jq -er '.result.work.revision')
 example finish >/dev/null
 example outcome | jq -e '.result | .record.status == "CLOSED" and .workflow.result == "completed"' >/dev/null
 example ready | jq -e --arg dependent "$dependent" '.result | any(.id == $dependent)' >/dev/null
+(
+    task=$("$bin" add 'Review the importer fix' --require-check --review human)
+    example resume | jq -e .result.commands >before
+    run_array before claim >receipt
+    claim=$(jq -er .result.claim.id receipt)
+    example resume | jq -e .result.commands >active
+    title='Import test failed'
+    check_result=failed run_array active add | jq -e .task_at_save >snapshot
+    run_array snapshot context | jq -e --arg task "$task" '
+        .result | select(.work.id == $task and .work.workflow.result == null and
+        (.blocked_actions | any(.action == "finish" and .reason == "CheckRequired"))) |
+        .commands | select(.finish == null)' >retry
+    title='Import test passed'
+    run_array retry add | jq -e .task_at_save >snapshot
+    run_array snapshot context | jq -e --arg claim "$claim" '
+        .result.commands | select(.finish[2] == $claim)' >checked
+    run_array checked finish >/dev/null
+    example outcome | jq -e --arg task "$task" '
+        .result | .record.id == $task and .record.status == "OPEN" and
+        .workflow.state.submitted != null and .workflow.result == null' >/dev/null
+    task=$dependent example outcome | jq -e '.result.record.status == "OPEN"' >/dev/null
+)
 id=$note
 "$bin" remove "$id" --dry-run --json >/dev/null
 "$bin" show "$note" --full --json | jq -e '.result.memory.type=="note"' >/dev/null

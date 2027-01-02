@@ -474,11 +474,12 @@ pub fn notice(init: std.process.Init, agent: ?Agent) !Str {
     }
     if (!exists(io, try Dir.path.join(arena, &.{ path, ".lorebin", "id" }), false)) return if (structured) "{}\n" else "";
     const text = try mem.concat(arena, u8, &.{
-        "This project has a .lorebin directory, so load the lorebin skill for bugs, patch reviews and substantial changes, and before running any lorebin command. " ++
+        "This project has a .lorebin directory, so load the lorebin skill for tracked tasks, bugs, patch reviews and substantial changes, and before running any lorebin command. " ++
             "Run lorebin context with the reported symptom before reading code. " ++
             "Before changing behavior, run lorebin recall --type rule with the area being changed. " ++
             "Follow the rules that apply, or ask the user before departing from one. " ++
-            "Skip these steps only for edits that do not change behavior, such as typos.",
+            "Skip these steps only for untracked edits that do not change behavior, such as typos. " ++
+            "When authorized to implement a task, finish your claim after verifying the work and check the outcome before your final reply.",
         waiting(init, path) catch "",
     });
     if (!structured) return mem.concat(arena, u8, &.{ text, "\n" });

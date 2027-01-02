@@ -45,7 +45,7 @@ Resolve settings by subject and current conditions. Use `.result.data` only when
 
 Before handing off substantial work or sending your final reply, ask what the next person needs to know. Save new, useful information without waiting for a reminder. Skip routine details and anything already recorded.
 
-A request to change the project also authorizes saving tasks, notes and facts from that work, unless the user or project limits what you may write. Do not ask again for each record. This does not authorize approving a rule or accepting a suggestion.
+A request to change the project also authorizes claiming and finishing the matching task and saving tasks, notes and facts from that work, unless the user or project limits what you may write. Do not ask again for each record. This does not authorize approving a rule or accepting a suggestion.
 
 - Write directly when you may add the item to the project or update an existing record.
 - Use `--inbox` when you may propose an item and it needs approval before work starts or knowledge takes effect. This applies to tasks, notes, facts and rules. Leave acceptance to the reviewer.
@@ -124,13 +124,19 @@ In a linked Git worktree, ordinary `add` and `edit` commands save private drafts
 
 ## Queue
 
-Resume known work with `context TASK --json`. An accepted suggestion ID opens its task. Use `context PROJECT/ID` to inspect another checkout. Without a task, `context` selects the only open task or lists the choices. Check `.result.work.id`, `.result.work.checkpoint.next`, `.result.status` and `.result.issues` before proceeding. Match `.result.claim.task` to the requested task and use only its active claim ID for `add` and `finish`. Use `list --mine --json` to find your claims and `list --ready` to find available work.
+When the user asks you to implement a change, check for an open task that covers it. Use `context TASK --json` for a named task or a clear match. An accepted suggestion ID opens its task. Without a task, `context` selects the only open task or lists the choices. Confirm the scope even when only one task is open. Use `context PROJECT/ID` to inspect another checkout.
+
+Check `.result.work.id`, `.result.work.checkpoint.next`, `.result.status` and `.result.issues`. Claim the matching local task with `.result.commands.claim` if available, then refresh `context TASK --json`. If you already hold the claim, reuse it. Match `.result.claim.task` to the task ID and use only your active claim for `add` and `finish`. Use `list --mine --json` to find your claims and `list --ready` to find available work.
 
 Check `lorebin help COMMAND --json` for `.result.retryable_operations`. For a listed operation, save the arguments, standard input and a fresh `--request-id KEY` before the first attempt. If you lose the reply, repeat the same request once in the same checkout as the same actor. A retry of `--verified now` uses the original observations. A new key can save the record twice. For editor sessions, link edits, drafts, suggestions or an uncertain result, inspect the record and its history before writing again.
 
-The receipt from `add --claim` identifies the new record in `.result.id`. Run `.task_at_save.context` to refresh `.result.commands` for the original task. Use its prepared `finish` command when available. After finishing, verify the task ID and workflow state with `show TASK --json`.
+**Finish completed work before your final reply.** Do this without waiting for a reminder. If you discover the matching task after implementing the change, confirm its full scope and claim it then. Leave partial, blocked or unverified work open and report what remains. Never finish another worker's claim or close unrelated tasks.
 
-`finish` defaults to completion. Use `--result cancelled` only for an authorized cancellation. Check `.result.workflow.result` with `show`. A task awaiting review still has a `null` result. Only `completed` satisfies a `requires` link. A closed task with `cancelled` or `unknown` leaves dependents blocked. Use `--closed TASK` on a plan when any closure should trigger it.
+1. Record each check once. In `.result.commands.add`, replace `TITLE` and `passed|failed` with the check and its actual result. If a check fails, fix the problem and verify it again before finishing.
+2. Refresh the original task with `.task_at_save.context` from the receipt or `context TASK --json`. The receipt's `.result.id` identifies the new record. Run the refreshed `.result.commands.finish` for your claim once the work is complete and verified. If it is unavailable, inspect `.result.blocked_actions` and explain any remaining blocker.
+3. Run `show TASK --json` and confirm `.result.record.id` and `.result.workflow.result`. Report completion only for `completed`. If `finish` submitted the work for review, report the pending review and leave approval to the reviewer.
+
+`finish` defaults to completion. Use `--result cancelled` only for an authorized cancellation. A task awaiting review still has a `null` result. Only `completed` satisfies a `requires` link. A closed task with `cancelled` or `unknown` leaves dependents blocked. Use `--closed TASK` on a plan when any closure should trigger it.
 
 ```json
 {
