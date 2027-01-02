@@ -181,7 +181,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         return out.helpPage(help.all);
     if (args.values.items.len == 0 or !eq(args.values.items[0], "skill")) args.agent = try args.once("--agent");
     if (help_flag and args.values.items.len == 0) return out.helpPage(help.overview);
-    const first = if (args.values.items.len == 0) "list" else args.take();
+    const first = if (args.values.items.len == 0) "tree" else args.take();
     if (eq(first, "report")) return invalid("Use 'lorebin add TITLE --claim CLAIM --check passed|failed' to save a result.", .{});
     if (eq(first, "link")) return invalid("Use 'lorebin edit SOURCE --link TARGET' to connect two memories.", .{});
     if (eq(first, "unlink")) return invalid("Use 'lorebin edit SOURCE --unlink TARGET' to remove a link.", .{});
@@ -190,6 +190,12 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     args.topic = if (eq(first, "--version")) .version else commands.parse(first) orelse
         return invalid("Unknown command '{s}'. Run 'lorebin --help' to see commands.", .{first});
     if (args.topic != .version) args.verb = first;
+    if (args.topic == .show) {
+        if (args.flagIndex("--trace") != null) return invalid("Use 'lorebin tree ID' to follow links from a memory.", .{});
+        for ([_]Str{ "--follow", "--depth", "--leads", "--relation", "--context" }) |flag| {
+            if (args.flagIndex(flag) != null) return invalid("Use {s} with 'lorebin tree ID' to follow links from a memory.", .{flag});
+        }
+    }
     if (help_flag) {
         if (args.topic == .version) return error.InvalidInput;
         for (help.extras(args.topic)) |other| {
@@ -222,10 +228,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             if (Project.isId(ref[2..])) args.topic = .{ .draft = .discard };
         },
         .list => args.topic = args.listCommand(),
-        .show => {
-            const view = try args.action(commands.Show, .item);
-            args.topic = .{ .show = if (view == .item and args.flagIndex("--follow") != null) .trace else view };
-        },
+        .show => args.topic = .{ .show = try args.action(commands.Show, .item) },
         .task => |action| if (action == .claim) {
             args.topic = .{ .task = switch (try args.action(enum { claim, renew, release }, .claim)) {
                 .claim => .claim,
@@ -311,7 +314,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             const result = try sql_query.run(project, statement);
             return if (out.json) out.result(result) else result.print(writer);
         },
-        .resolve => return browse.runGraph(init, args, project, out),
+        .tree, .resolve => return browse.runGraph(init, args, project, out),
         .timeline => return records.recordVerification(init, args, project, out),
         .review => return queries.runReview(init, args, project, out),
         .add => return records.createEntry(init, args, project, out),

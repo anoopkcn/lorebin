@@ -31,7 +31,8 @@ no_commands() {
 }
 
 "$bin" help --json >"$tmp/help"
-jq -e '.result.commands | (length == 24 and (map(.command) | unique | length) == 24)
+jq -e '.result.commands | (length == 25 and (map(.command) | unique | length) == 25)
+    and any(.[]; .command == "tree" and .effect == "read")
     and any(.[]; .command == "context" and .effect == "read")
     and all(.[]; .purpose != "" and (.effect == "read" or .effect == "mixed" or .effect == "write"))' "$tmp/help" >/dev/null
 jq -r '.result.commands[].command' "$tmp/help" | while read -r command; do
@@ -45,7 +46,10 @@ jq -r '.result.commands[].command' "$tmp/help" | while read -r command; do
     ' >/dev/null
 done
 "$bin" help claim --json | jq -e '.result | .requires.role == "worker" and .retryable and .effect == "write" and (.examples | length > 0)' >/dev/null
-"$bin" help show --json | jq -e '.result.views | any(.flag == "--trace" and (.options | any(.syntax == "--depth N")))' >/dev/null
+"$bin" help show --json | jq -e '.result | (.views | map(.flag)) == ["--evidence"] and
+    (.options | all(.syntax | test("^--(trace|follow|leads|depth|relation|limit|context|tool|dependency)\\b") | not))' >/dev/null
+"$bin" help tree --json | jq -e '.result.options | map(.syntax | split(" ")[0]) |
+    contains(["--follow","--depth","--leads","--relation","--limit","--context","--tool","--dependency"])' >/dev/null
 "$bin" help add --json | jq -e '.result.write_operations | contains(["add.claim","add.draft","add.submit"])' >/dev/null
 "$bin" help remove --json | jq -e '.result.write_operations == ["remove","remove.draft"]' >/dev/null
 failure 2 InvalidInput help nonexistent
@@ -54,6 +58,7 @@ test ! -e .lorebin
 "$bin" project --init >/dev/null
 export XDG_DATA_HOME="$tmp/unused" LOREBIN_READ_ONLY=1
 "$bin" list --json | jq -e '.result.tasks == []' >/dev/null
+"$bin" tree --json | jq -e '.result.matches == []' >/dev/null
 "$bin" recall absent --json | jq -e '.result.matches == []' >/dev/null
 "$bin" context --json | jq -e '.result.status == "idle"' >/dev/null
 "$bin" project --list >/dev/null

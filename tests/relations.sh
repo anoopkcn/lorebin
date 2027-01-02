@@ -24,14 +24,13 @@ mkdir "$tmp/leads"
     old=$("$bin" add 'Amber turbine data' --type note)
     "$bin" add 'Correction' --type note --supersedes "$old" >/dev/null
     question='Which turbine valves failed?'
-    reject show "$start" --leads "$question"
-    reject show "$start" --trace --leads "$question"
-    reject show "$start" --follow reasons --leads "$question" --quiet
-    reject show "$start" --follow reasons --leads ' '
+    reject tree "$start" --leads "$question"
+    reject tree "$start" --follow reasons --leads "$question" --quiet
+    reject tree "$start" --follow reasons --leads ' '
     reasons() {
-        "$bin" show "$start" --follow reasons --leads "$question" "$@"
+        "$bin" tree "$start" --follow reasons --leads "$question" "$@"
     }
-    "$bin" show "$start" --follow reasons --json >plain
+    "$bin" tree "$start" --follow reasons --json >plain
     reasons --json >expanded
     jq -e --slurpfile plain plain --arg seed "$start" --arg note "$note" '
         del(.result.leads)==$plain[0] and (.result.leads | length==1 and
@@ -44,9 +43,9 @@ mkdir "$tmp/leads"
     if grep -Fq 'Turbine incident' brief; then exit 1; fi
     reasons --brief --json | jq -e '.result.leads[0].passage==null' >/dev/null
     reasons --limit 1 --json | jq -e '.result | (.matches|length)==1 and .leads==[]' >/dev/null
-    "$bin" show "$start" --follow effects --leads "$question" --json | jq -e --arg task "$task" '
+    "$bin" tree "$start" --follow effects --leads "$question" --json | jq -e --arg task "$task" '
         .result.leads | map(.record.id)==[$task]' >/dev/null
-    "$bin" show "$start" --follow reasons --leads unrelated --json | jq -e '.result.leads==[]' >/dev/null
+    "$bin" tree "$start" --follow reasons --leads unrelated --json | jq -e '.result.leads==[]' >/dev/null
     mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/leads-cache"
     reasons --read-only --json | cmp - expanded
     test ! -e .lorebin/cache
@@ -76,7 +75,7 @@ mkdir "$tmp/grammar"
             verb=$("$bin" edit "from-$from" --link "to-$to" --dry-run --json | jq -er '.links[0].relation')
             "$bin" show "from-$from" --full --json | jq -e '.result.links==[]' >/dev/null
             target=$("$bin" edit "from-$from" --link "to-$to" --json | jq -er --arg v "$verb" '.links[0] | select(.relation==$v and .changed) | .target')
-            "$bin" show "from-$from" --relation "$verb" --json | jq -e --arg slug "to-$to" '.result.matches | map(.record.slug)==[$slug]' >/dev/null
+            "$bin" tree "from-$from" --depth 1 --relation "$verb" --json | jq -e --arg slug "to-$to" '.result.matches[1:] | map(.record.slug)==[$slug]' >/dev/null
             case "$verb" in
                 requires|extends|assumes|implements|tests|revisits) forward=reasons; reverse=effects ;;
                 supports|informs|produces|mandates|governs|guides|explains|assesses|prompts|qualifies) forward=effects; reverse=reasons ;;
@@ -85,7 +84,7 @@ mkdir "$tmp/grammar"
             "$bin" context "from-$from" --json | jq -e --arg target "$target" --arg direction "$forward" --arg verb "$verb" '
                 .result | (if $direction=="reasons" then [.needs,.effects] else [.effects,.needs] end) |
                 .[0][0].id==$target and .[0][0].via.relation==$verb and .[1]==[]' >/dev/null
-            "$bin" show "to-$to" --follow "$reverse" --json | jq -e --arg slug "from-$from" '.result.matches[1].record.slug==$slug' >/dev/null
+            "$bin" tree "to-$to" --follow "$reverse" --json | jq -e --arg slug "from-$from" '.result.matches[1].record.slug==$slug' >/dev/null
             "$bin" edit "from-$from" --unlink "to-$to" --json | jq -e --arg v "$verb" '.links[0] | .relation==$v and .changed' >/dev/null
         done
         "$bin" show "from-$from" --full --json | jq -e '.result.links==[]' >/dev/null
@@ -100,7 +99,7 @@ mkdir "$tmp/grammar"
     "$bin" edit from-fact --link to-fact >/dev/null
     "$bin" edit from-note --link to-note >/dev/null
     for link in other-rule/from-rule from-fact/to-fact from-note/to-note; do
-        "$bin" show "${link%/*}" --trace --json | jq -e --arg slug "${link#*/}" '.result.matches | any(.record.slug==$slug and .depth==1)' >/dev/null
+        "$bin" tree "${link%/*}" --json | jq -e --arg slug "${link#*/}" '.result.matches | any(.record.slug==$slug and .depth==1)' >/dev/null
     done
     "$bin" doctor --json | jq -e '.result | .counts.fix == 0 and all(.findings[]; .kind!="contradiction")' >/dev/null
     reject edit from-note --contradicts to-note
@@ -120,10 +119,10 @@ mkdir "$tmp/grammar"
     "$bin" edit from-fact --contradicts to-fact --json | jq -e '.changed==false and .links[0].changed==false' >/dev/null
     "$bin" edit from-fact --link to-fact --json | jq -e '.links[0] | .changed==false and .properties.contradicts' >/dev/null
     for id in from-fact to-fact; do
-        "$bin" show "$id" --trace --json | jq -e '
+        "$bin" tree "$id" --json | jq -e '
             .result.matches | length==2 and .[1].via.relation=="qualifies" and .[1].via.properties.contradicts' >/dev/null
         for follow in reasons effects; do
-            "$bin" show "$id" --follow "$follow" --json | jq -e '.result.matches[1].via.properties.contradicts' >/dev/null
+            "$bin" tree "$id" --follow "$follow" --json | jq -e '.result.matches[1].via.properties.contradicts' >/dev/null
         done
     done
     "$bin" doctor --json | jq -e '[.result.findings[]|select(.kind=="contradiction")]|length==1' >/dev/null
@@ -145,38 +144,38 @@ mkdir "$tmp/grammar"
     "$bin" edit from-task --link from-rule >/dev/null
     "$bin" edit to-task --link from-task >/dev/null
     "$bin" edit to-fact --source to-note >/dev/null
-    "$bin" show to-fact --trace --json >trace
+    "$bin" tree to-fact --json >trace
     jq -e '.result.matches | length==5 and all(.depth<=2) and
         any(.record.slug=="from-fact" and .depth==1) and
         any(.record.slug=="from-rule" and .via.properties.constraint and .via.relation=="assumes") and
         any(.record.slug=="from-task" and .depth==2) and all(.record.slug!="to-note")' trace >/dev/null
-    "$bin" show to-fact --trace >compact
-    grep -Eq '^(│| )     Link +← assumes \(constraint\)$' compact
-    grep -Eq '^(│| )   (│| )     Link +← implements$' compact
+    "$bin" tree to-fact >compact
+    grep -Eq '^(├|└)── assumed by \(constraint\)$' compact
+    grep -Eq '^(│| )   (├|└)── implemented by$' compact
     grep -Eq ' Context +unknown$' compact
-    "$bin" show to-fact --trace --brief >brief
+    "$bin" tree to-fact --brief >brief
     grep -Eq '^[a-z0-9]+ \[fact\]$' brief
     grep -Eq '^(│| )   (├|└)── [a-z0-9]+ \[task\]$' brief
-    "$bin" show -b to-fact --trace | cmp - brief
-    "$bin" show to-fact --trace --brief --json >brief-json
+    "$bin" tree -b to-fact | cmp - brief
+    "$bin" tree to-fact --brief --json >brief-json
     jq -e --slurpfile full trace '
         .result.matches == ($full[0].result.matches | map({record,depth,via,applicability,superseded_by}))' brief-json >/dev/null
-    "$bin" show --brief --trace to-fact --limit 2 --json | jq -e '.result.omitted==3 and (.result.matches|length)==2' >/dev/null
-    reject show to-fact --trace --brief --brief
-    reject show to-fact --trace --full
+    "$bin" tree --brief to-fact --limit 2 --json | jq -e '.result.omitted==3 and (.result.matches|length)==2' >/dev/null
+    reject tree to-fact --brief --brief
+    reject tree to-fact --full
     jq -r '.result.matches[].record.id' trace >ids
-    "$bin" show to-fact --trace --quiet | cmp - ids
-    "$bin" show to-fact --trace --brief --quiet | cmp - ids
-    "$bin" show to-fact --trace --depth 3 --json | jq -e '.result.matches|any(.record.slug=="to-task" and .depth==3)' >/dev/null
-    "$bin" show to-fact --trace --relation assumes --json | jq -e '.result.matches|length==2' >/dev/null
-    "$bin" show to-fact --trace --depth 0 --json | jq -e '.result.matches|length==1' >/dev/null
-    "$bin" show to-fact --trace --limit 2 --json | jq -e '.result.omitted==3' >/dev/null
+    "$bin" tree to-fact --quiet | cmp - ids
+    "$bin" tree to-fact --brief --quiet | cmp - ids
+    "$bin" tree to-fact --depth 3 --json | jq -e '.result.matches|any(.record.slug=="to-task" and .depth==3)' >/dev/null
+    "$bin" tree to-fact --relation assumes --json | jq -e '.result.matches|length==2' >/dev/null
+    "$bin" tree to-fact --depth 0 --json | jq -e '.result.matches|length==1' >/dev/null
+    "$bin" tree to-fact --limit 2 --json | jq -e '.result.omitted==3' >/dev/null
     mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/grammar-cache"
     mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
-    "$bin" show to-fact --trace --json | cmp - trace
+    "$bin" tree to-fact --json | cmp - trace
     mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/grammar-blocked"
     "$bin" sync >/dev/null
-    "$bin" show to-fact --trace --json | cmp - trace
+    "$bin" tree to-fact --json | cmp - trace
     rev=$("$bin" timeline to-fact --json | jq -r .result.statement)
     generation=$("$bin" timeline to-fact --json | jq -r .result.record_revision)
     code=0
@@ -187,23 +186,23 @@ mkdir "$tmp/grammar"
     "$bin" edit from-note --link "to-fact@$rev" --json | jq -e --arg rev "$rev" '
         .links[0] | .relation=="supports" and .properties.revision==$rev' >/dev/null
     "$bin" edit from-note --link "to-fact@$rev" --json | jq -e '.links[0].changed==false' >/dev/null
-    "$bin" show to-fact --trace --json | jq -e --arg rev "$rev" '.result.matches|any(.via.properties.revision==$rev)' >/dev/null
+    "$bin" tree to-fact --json | jq -e --arg rev "$rev" '.result.matches|any(.via.properties.revision==$rev)' >/dev/null
     "$bin" edit to-fact --add-tag reviewed >/dev/null
     "$bin" timeline to-fact --verify >/dev/null
-    "$bin" show to-fact --trace --json | jq -e --arg rev "$rev" '.result.matches|any(.via.properties.revision==$rev)' >/dev/null
+    "$bin" tree to-fact --json | jq -e --arg rev "$rev" '.result.matches|any(.via.properties.revision==$rev)' >/dev/null
     "$bin" edit to-fact --title "Revised fact" >/dev/null
-    "$bin" show to-fact --trace --json | jq -e '.result.matches|all(.record.slug!="from-note")' >/dev/null
+    "$bin" tree to-fact --json | jq -e '.result.matches|all(.record.slug!="from-note")' >/dev/null
     "$bin" edit from-note --unlink "to-fact@$rev" >/dev/null
     old=$("$bin" add "Old" --type fact)
     new=$("$bin" add "New" --type fact)
     printf -- '- QUALIFIES: %s+supersedes\n' "$old" >>".lorebin/records/$new/RECORD.md"
     "$bin" sync "$new" >/dev/null
-    "$bin" show "$old" --trace --json | jq -e '
+    "$bin" tree "$old" --json | jq -e '
         .result.matches[1].via | .relation=="qualifies" and .properties=={supersedes:true}' >/dev/null
-    "$bin" show "$old" --trace | grep -Fq "  Superseded by $new"
-    "$bin" show "$old" --follow effects --json | jq -e --arg id "$new" '.result.matches[1].record.id==$id' >/dev/null
-    "$bin" show "$new" --follow reasons --json | jq -e --arg id "$old" '.result.matches[1].record.id==$id' >/dev/null
-    "$bin" show "$new" --follow effects --json | jq -e '.result.matches|length==1' >/dev/null
+    "$bin" tree "$old" | grep -Fq "│ Superseded by $new"
+    "$bin" tree "$old" --follow effects --json | jq -e --arg id "$new" '.result.matches[1].record.id==$id' >/dev/null
+    "$bin" tree "$new" --follow reasons --json | jq -e --arg id "$old" '.result.matches[1].record.id==$id' >/dev/null
+    "$bin" tree "$new" --follow effects --json | jq -e '.result.matches|length==1' >/dev/null
     reject edit "$old" --supersedes "$new"
     "$bin" edit "$new" --contradicts "$old" >/dev/null
     "$bin" show "$new" --full --json | jq -e '
@@ -310,19 +309,28 @@ reject edit peak --unlink trace
 reject show peak --infer-link trace
 reject show retained --impact
 reject show retained --explain
-reject show retained --trace --reverse
+reject show retained --trace
+grep -Fq 'lorebin tree ID' err
+reject show retained --follow reasons
+reject show retained --depth 1
+reject show retained --leads query
+reject show retained --relation assumes
+reject show retained --context driver=2
+reject show retained --limit 2
+reject tree retained --trace
+reject tree retained --reverse
 reject show retained --history --follow reasons
-reject show retained --follow
-reject show retained --follow both
+reject tree retained --follow
+reject tree retained --follow both
 grep -Fq 'Use --follow reasons or --follow effects' err
-reject show retained --follow reasons --follow effects
+reject tree retained --follow reasons --follow effects
 reject add 'Old dependency flag' --depends-on trace
 reject add 'Old rule flag' --type rule --assumes retained
 reject edit batches --add-assumes retained
 reject edit batches --remove-assumes retained
 reject edit peak --add-supports retained
 reject edit peak --remove-source trace
-reject show peak --relation typo
+reject tree peak --relation typo
 grep -Fq "Unknown link verb 'typo'" err
 reject add 'Bad dependency' --requires peak
 grep -Fq "'requires' link expects task -> task" err
@@ -353,26 +361,26 @@ reject edit peak --contradicts trace
 for verb in contradicts supersedes constrained-by; do
     reject edit retained "--$verb" retained
     reject edit peak --unlink trace --relation "$verb"
-    reject show retained --relation "$verb"
+    reject tree retained --relation "$verb"
 done
 "$bin" edit peak --source trace >/dev/null
 reject edit peak --unlink trace
 grep -q 'VERB' err
 "$bin" edit peak --unlink trace --relation source >/dev/null
-"$bin" show peak --relation prompts --json | jq -e '.result.matches | length==1' >/dev/null
+"$bin" tree peak --depth 1 --relation prompts --json | jq -e '.result.matches[1:] | length==1' >/dev/null
 "$bin" edit peak --link retained >/dev/null
 work=$("$bin" add 'Split the import' --link batches --slug split)
-"$bin" show retained --trace --json >impact
+"$bin" tree retained --json >impact
 jq -e --arg f "$fact" --arg r "$rule" --arg t "$task" --arg w "$work" '
     .result.matches | length == 5 and
     any(.record.slug=="peak" and .depth==1 and .via.relation=="supports") and
     any(.record.id==$r and .depth==1 and .via=={source:$r,relation:"assumes",target:$f}) and
     any(.record.id==$t and .depth==1 and .via.relation=="tests") and
     any(.record.id==$w and .depth==2 and .via.relation=="implements")' impact >/dev/null
-"$bin" show retained --relation assumes --json | jq -e --arg r "$rule" '.result.matches | map(.record.id)==[$r]' >/dev/null
-"$bin" show retained --trace --relation assumes --json | jq -e '.result.matches | length==2' >/dev/null
-"$bin" show batches --trace --json | jq -e --arg n "$note" '.result.matches | any(.record.id==$n and .depth==2 and .via.relation=="supports")' >/dev/null
-"$bin" show trace --trace | grep -A2 -E "$note \[note\] " | grep -Eq ' Link +← prompts$'
+"$bin" tree retained --depth 1 --relation assumes --json | jq -e --arg r "$rule" '.result.matches[1:] | map(.record.id)==[$r]' >/dev/null
+"$bin" tree retained --relation assumes --json | jq -e '.result.matches | length==2' >/dev/null
+"$bin" tree batches --json | jq -e --arg n "$note" '.result.matches | any(.record.id==$n and .depth==2 and .via.relation=="supports")' >/dev/null
+"$bin" tree trace | grep -A1 '── prompted by$' | grep -Fq "$note [note] "
 "$bin" list --ready --json | jq -e --arg id "$task" '.result | any(.id==$id)' >/dev/null
 reject edit split --add-dependency trace
 reject edit split --add-requires trace
@@ -388,9 +396,9 @@ reject edit trace --link ship
 grep -q 'cycle' err
 "$bin" edit ship --unlink split >/dev/null
 "$bin" edit ship --requires split >/dev/null
-"$bin" show ship --relation requires --json | jq -e --arg w "$work" '.result.matches | map(.record.id)==[$w]' >/dev/null
+"$bin" tree ship --depth 1 --relation requires --json | jq -e --arg w "$work" '.result.matches[1:] | map(.record.id)==[$w]' >/dev/null
 "$bin" edit ship --link trace --dry-run --json | jq -e '.links[0].relation=="requires"' >/dev/null
-"$bin" show ship --trace --depth 1 | grep -A2 -E "$work \[open task\] " | grep -Eq ' Link +→ requires$'
+"$bin" tree ship --depth 1 | grep -Fq "└── $work [task] Split the import"
 
 claim=$("$bin" claim trace)
 "$bin" finish "$claim" >/dev/null
@@ -431,41 +439,41 @@ second=$("$bin" add 'Repeat measurement' --type note --slug repeat --link peak -
 "$bin" resolve csv --context ram=low --json | jq -e '.result.status=="review"' >/dev/null
 "$bin" edit small --title 'Approve the 100 row limit again' >/dev/null
 "$bin" resolve csv --context ram=low --json | jq -e '.result | .status=="resolved" and .data.limit==100' >/dev/null
-"$bin" show batches --trace --relation extends --json | jq -e '.result.matches | length==2 and .[1].record.slug=="small"' >/dev/null
+"$bin" tree batches --relation extends --json | jq -e '.result.matches | length==2 and .[1].record.slug=="small"' >/dev/null
 
 rev=$("$bin" show repeat --json | jq -r .result.record.revision)
 citation=$("$bin" add 'Original measurement' --type fact --file src/csv.zig)
 "$bin" edit "$citation" --based-on "repeat@$rev" >/dev/null
 "$bin" recall --broad Original --local --json | jq -e --arg n "$second" '.result.matches | any(.record.id==$n)' >/dev/null
-"$bin" show "$citation" --trace --relation based-on --depth 1 --json | jq -e '.result.matches | length==2' >/dev/null
-"$bin" show "$citation" --follow reasons --depth 1 --json | jq -e --arg rev "$rev" '.result.matches[1].via.properties.revision==$rev' >/dev/null
+"$bin" tree "$citation" --relation based-on --depth 1 --json | jq -e '.result.matches | length==2' >/dev/null
+"$bin" tree "$citation" --follow reasons --depth 1 --json | jq -e --arg rev "$rev" '.result.matches[1].via.properties.revision==$rev' >/dev/null
 "$bin" edit repeat --title 'Corrected measurement' >/dev/null
 latest=$("$bin" show repeat --json | jq -r .result.record.revision)
 "$bin" edit "$citation" --based-on "repeat@$latest" >/dev/null
 reject edit "$citation" --unlink repeat
 "$bin" edit "$citation" --unlink "repeat@$latest" --relation based-on >/dev/null
 "$bin" edit "$citation" --unlink "repeat@$rev" --dry-run | grep -Fq "  Would remove  based-on $second@$rev "
-"$bin" show "$citation" --trace --relation based-on --json >pinned
-"$bin" show "$citation" --follow reasons --json | cmp - pinned
+"$bin" tree "$citation" --relation based-on --json >pinned
+"$bin" tree "$citation" --follow reasons --json | cmp - pinned
 "$bin" show "$citation" --full | grep -Fq "$second@$rev"
 "$bin" recall --broad Original --local --json >results
 "$bin" recall --brief --file src/csv.zig --json >recalled
 jq -e --arg id "$citation" '.result.matches | map(.record.id)==[$id]' recalled >/dev/null
 jq -e --arg id "$citation" '.result.matches | map(.record.id)==[$id]' results >/dev/null
 jq -e --arg rev "$rev" '.result.matches | length==1 and .[0].links[0].revision==$rev' pinned >/dev/null
-"$bin" show repeat --trace --relation based-on --json >impact
+"$bin" tree repeat --relation based-on --json >impact
 jq -e --arg id "$citation" '.result.matches | all(.record.id!=$id)' impact >/dev/null
 "$bin" show repeat --revision "$rev" --format markdown | grep -Fxq '# Repeat measurement'
 mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/old-cache"
 mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
-"$bin" show "$citation" --trace --relation based-on --json | cmp - pinned
-"$bin" show "$citation" --follow reasons --json | cmp - pinned
+"$bin" tree "$citation" --relation based-on --json | cmp - pinned
+"$bin" tree "$citation" --follow reasons --json | cmp - pinned
 "$bin" recall --brief --file src/csv.zig --json | cmp - recalled
-"$bin" show repeat --trace --relation based-on --json | cmp - impact
+"$bin" tree repeat --relation based-on --json | cmp - impact
 mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/blocked"
 "$bin" sync >/dev/null
 "$bin" recall --broad Original --local --json | cmp - results
-"$bin" show repeat --trace --relation based-on --json | cmp - impact
+"$bin" tree repeat --relation based-on --json | cmp - impact
 "$bin" edit "$citation" --based-on repeat --json | jq -e '.changed' >/dev/null
 reject edit "$citation" --unlink repeat --relation based-on
 "$bin" edit "$citation" --unlink "repeat@$rev" --relation based-on >/dev/null
@@ -531,28 +539,94 @@ mkdir "$tmp/tree"
     "$bin" edit "$split" --link "$result" >/dev/null
     cat >expected <<TREE
 $root [rule]
-│
 ├── $budget [fact]
 │   └── $split [task]
-│
 └── $trial [note]
 TREE
-    "$bin" show "$root" --trace --brief | cmp - expected
-    "$bin" show "$root" --trace >details
-    grep -A1 -Fx "├── $budget [fact] Memory budget" details | grep -Fxq '│     Link          → assumes'
-    grep -A1 -Fx "│   └── $split [open task] Split the input" details | grep -Fxq '│         Link          → guides'
+    "$bin" tree "$root" --brief | cmp - expected
+    "$bin" tree "$root" >details
+    grep -A1 -Fx "├── assumes" details | grep -Fxq "│   $budget [fact] Memory budget"
+    grep -A1 -Fx "│   └── guides" details | grep -Fxq "│       $split [task] Split the input"
+    "$bin" tree "$split" --follow reasons --json >reasons
     test "$(grep -Fc "$split" details)" = 1
-    "$bin" show "$root" -b --trace --depth 3 | grep -Fxq "│       └── $result [note]"
-    "$bin" show "$root" -b --trace --depth 0 | grep -Fxq "$root [rule]"
-    "$bin" show "$root" --trace --brief --limit 2 >limited
+    "$bin" tree "$root" -b --depth 3 | grep -Fxq "│       └── $result [note]"
+    "$bin" tree "$root" -b --depth 0 | grep -Fxq "$root [rule]"
+    "$bin" tree "$root" --brief --limit 2 >limited
     grep -Fxq "└── $budget [fact]" limited
     grep -Fxq '2 more records.' limited
-    "$bin" show "$split" --trace --brief --relation guides | grep -Fxq "└── $budget [fact]"
+    "$bin" tree "$split" --brief --relation guides | grep -Fxq "└── $budget [fact]"
     mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/tree-index"
     mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
-    "$bin" show "$root" --trace --brief | cmp - expected
-    "$bin" show "$root" --trace | cmp - details
+    "$bin" tree "$root" --brief | cmp - expected
+    "$bin" tree "$root" | cmp - details
+    "$bin" tree "$split" --follow reasons --json | cmp - reasons
     rmdir "$XDG_DATA_HOME/lorebin/index.sqlite"
+)
+
+mkdir "$tmp/tasks"
+(
+    cd "$tmp/tasks"
+    "$bin" project --init >/dev/null
+    "$bin" tree | grep -Fxq 'No matching tasks.'
+    "$bin" tree --quiet >empty
+    test ! -s empty
+    rule=$("$bin" add 'Keep every row' --type rule)
+    sample=$("$bin" add 'Choose a sample')
+    data=$("$bin" add 'Prepare data' --requires "$sample")
+    parser=$("$bin" add 'Write parser' --requires "$data" --link "$rule")
+    check=$("$bin" add 'Check rows' --requires "$data")
+    ship=$("$bin" add 'Ship' --slug release --requires "$parser" --requires "$check")
+    other=$("$bin" add 'Separate task' --source "$ship")
+    cat >expected <<TREE
+$ship [task] Ship · release
+├── $parser [task] Write parser
+│   └── $data [task] Prepare data
+│       └── $sample [task] Choose a sample
+└── $check [task] Check rows
+    └── $data [shared task] Prepare data
+TREE
+    "$bin" tree release -t task | cmp - expected
+    "$bin" tree release -t task --brief | grep -Fxq "    └── $data [shared task]"
+    "$bin" tree "$data" -t task --follow effects --brief | grep -Fxq "    └── $ship [shared task]"
+    "$bin" tree --read-only >forest
+    grep -Fxq "$other [task] Separate task" forest
+    grep -Fv "$other" forest | cmp - expected
+    "$bin" tree --depth 0 --quiet | sort >roots
+    printf '%s\n' "$ship" "$other" | sort | cmp - roots
+    "$bin" tree release --type task --quiet >ids
+    test "$(wc -l <ids)" -eq 5
+    test "$(grep -c "$data" ids)" = 1
+    "$bin" tree release --type task --json >all
+    jq -e --arg p "$check" --arg d "$data" '.result.matches |
+        map(.depth)==[0,1,1,2,2,3] and
+        [.[] | select(.repeated) | .via]==[{source:$p,relation:"requires",target:$d}]' all >/dev/null
+    "$bin" tree release -t task --depth 1 -n 2 --json |
+        jq -e '.result | .omitted==1 and (.matches | map(.depth))==[0,1]' >/dev/null
+    "$bin" tree "$data" --type task --follow effects --depth 1 | grep -q '── required by$'
+    "$bin" tree "$parser" --depth 1 | grep -q '── implements$'
+    "$bin" tree "$rule" --depth 1 | grep -q '── implemented by$'
+    "$bin" tree "$rule" --json | jq -e --arg rule "$rule" --arg parser "$parser" '
+        .result.matches | .[0].record.id==$rule and any(.record.id==$parser and .depth==1)' >/dev/null
+    reject tree "$rule" --type task
+    reject tree --type note
+    reject tree --follow effects
+    reject tree release --type task --relation extends
+    reject tree release --depth -1
+    reject tree release --limit 0
+    reject tree release --brief --brief
+    reject tree release other
+    mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/tasks-index"
+    mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
+    "$bin" tree | cmp - forest
+    "$bin" tree release -t task --json | cmp - all
+    rmdir "$XDG_DATA_HOME/lorebin/index.sqlite"
+    "$bin" finish "$("$bin" claim "$sample")" >/dev/null
+    "$bin" tree --json | jq -e --arg id "$sample" '.result.matches | all(.record.id!=$id)' >/dev/null
+    "$bin" tree --all | grep -Fq "└── $sample [closed task] Choose a sample"
+    "$bin" tree --all --brief | grep -Fxq "    └── $data [shared task]"
+    "$bin" tree release --type task --all | grep -Fq "└── $sample [closed task] Choose a sample"
+    "$bin" finish "$("$bin" claim "$data")" --result cancelled --message 'Sample unavailable' >/dev/null
+    "$bin" tree | grep -Fq "$data [cancelled task] Prepare data"
 )
 
 mkdir "$tmp/sources"
@@ -565,12 +639,12 @@ rule=$("$bin" add 'Limit from the review' --type rule --link "$near")
 found() {
     want=$1
     shift
-    "$bin" show "$@" --json | jq -e --argjson want "$want" '.result.matches | map(.record.id) | sort == ($want | sort)' >/dev/null
+    "$bin" tree "$@" --json | jq -e --argjson want "$want" '.result.matches | map(.record.id) | sort == ($want | sort)' >/dev/null
 }
 ids() { printf '%s\n' "$@" | jq -R . | jq -sc .; }
-found "$(ids "$root")" "$root" --trace
-found "$(ids "$root" "$near")" "$root" --trace --relation source --depth 1
-found "$(ids "$root" "$near" "$far")" "$root" --trace --relation source
+found "$(ids "$root")" "$root"
+found "$(ids "$root" "$near")" "$root" --relation source --depth 1
+found "$(ids "$root" "$near" "$far")" "$root" --relation source
 found "$(ids "$root" "$near")" "$root" --follow effects --depth 5
 found "$(ids "$far" "$near")" "$far" --follow reasons --depth 5
 found "$(ids "$rule" "$near" "$root")" "$rule" --follow reasons
@@ -578,25 +652,25 @@ found "$(ids "$rule" "$near")" "$rule" --follow reasons --relation assumes
 found "$(ids "$rule" "$near")" "$rule" --follow reasons --depth 1
 found "$(ids "$root")" "$root" --follow effects --depth 0
 found "$(ids "$root")" "$root" --follow effects --relation supports
-"$bin" show "$root" --follow effects --json | jq -e --arg r "$root" --arg n "$near" '
+"$bin" tree "$root" --follow effects --json | jq -e --arg r "$root" --arg n "$near" '
     .result.matches[1].via=={source:$n,relation:"source",target:$r}' >/dev/null
 found "$(ids "$root" "$near" "$far")" "$root" --follow effects --relation source
 found "$(ids "$root")" "$root" --follow reasons --relation source
-found "$(ids "$far")" "$far" --trace
-found "$(ids "$far" "$near" "$root")" "$far" --trace --relation source
-found "$(ids "$rule" "$near")" "$rule" --trace
+found "$(ids "$far")" "$far"
+found "$(ids "$far" "$near" "$root")" "$far" --relation source
+found "$(ids "$rule" "$near")" "$rule"
 claim=$("$bin" add 'Loss is confirmed' --type fact)
 "$bin" edit "$root" --link "$claim" >/dev/null
 "$bin" edit "$claim" --link "$near" >/dev/null
 found "$(ids "$root" "$claim")" "$root" --follow effects --depth 1
 found "$(ids "$near" "$claim")" "$near" --follow reasons --depth 1
 found "$(ids "$near" "$rule")" "$near" --follow effects
-found "$(ids "$root" "$near" "$claim")" "$root" --trace
-found "$(ids "$root" "$near" "$claim" "$rule")" "$root" --trace --depth 3
-"$bin" show "$root" --trace --depth 3 --json >traced
+found "$(ids "$root" "$near" "$claim")" "$root"
+found "$(ids "$root" "$near" "$claim" "$rule")" "$root" --depth 3
+"$bin" tree "$root" --depth 3 --json >traced
 mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/sources-index"
 mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
-"$bin" show "$root" --trace --depth 3 --json | cmp - traced
+"$bin" tree "$root" --depth 3 --json | cmp - traced
 
 rmdir "$XDG_DATA_HOME/lorebin/index.sqlite"
 mkdir "$tmp/assessments"
@@ -611,13 +685,13 @@ found "$(ids "$sample" "$rule" "$later")" "$sample" --follow effects
 found "$(ids "$rule")" "$rule" --follow effects --relation assesses
 found "$(ids "$rule")" "$rule" --follow effects --depth 0
 found "$(ids "$rule" "$sample")" "$rule" --follow effects --depth 4
-"$bin" show "$limit" --follow effects --depth 4 --json >observed
+"$bin" tree "$limit" --follow effects --depth 4 --json >observed
 jq -e --arg rule "$rule" --arg note "$sample" '
     .result.matches | length==3 and .[2].depth==2 and .[2].record.id==$note and
     .[2].via=={source:$note,relation:"assesses",target:$rule}' observed >/dev/null
 mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/assessments-index"
 mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
-"$bin" show "$limit" --follow effects --depth 4 --json | cmp - observed
+"$bin" tree "$limit" --follow effects --depth 4 --json | cmp - observed
 mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/assessments-blocked"
 summary=$("$bin" add 'Printer review' --type note --source "$rule")
 found "$(ids "$rule" "$sample" "$summary")" "$rule" --follow effects
@@ -635,19 +709,19 @@ summary=$("$bin" add 'Summary' --type note --source "$log@$rev" --source "$sampl
 run=$("$bin" add 'Repeat run' --type note --based-on "$sample")
 report=$("$bin" add 'Report' --type note --based-on "$run")
 root=$("$bin" add 'Conclusion' --type fact --based-on "$summary" --based-on "$report")
-"$bin" show "$root" --follow reasons --depth 4 --json >branches
+"$bin" tree "$root" --follow reasons --depth 4 --json >branches
 jq -e --arg s "$sample" --arg r "$run" --arg l "$log" --arg rev "$rev" '
     .result.matches | length==6 and map(.depth)==[0,1,1,2,3,2] and
     .[4].record.id==$s and .[4].via=={source:$r,relation:"based-on",target:$s} and
     .[5].record.id==$l and .[5].via.relation=="source" and .[5].via.properties.revision==$rev' branches >/dev/null
-"$bin" show "$root" --follow reasons --depth 4 --brief --limit 5 --json | jq -e --arg s "$sample" '
+"$bin" tree "$root" --follow reasons --depth 4 --brief --limit 5 --json | jq -e --arg s "$sample" '
     .result | .omitted==1 and .matches[4].record.id==$s' >/dev/null
-"$bin" show "$root" --follow reasons --depth 4 >tree
-grep -Fq '→ source' tree
+"$bin" tree "$root" --follow reasons --depth 4 >tree
+grep -Fq "── cites@$rev" tree
 grep -Fq 'Measured sample' tree
 mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/branches-index"
 mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
-"$bin" show "$root" --follow reasons --depth 4 --json | cmp - branches
+"$bin" tree "$root" --follow reasons --depth 4 --json | cmp - branches
 mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/branches-blocked"
 "$bin" edit "$log" --title 'Corrected log' >/dev/null
 found "$(ids "$summary" "$sample")" "$summary" --follow reasons
@@ -688,18 +762,18 @@ found "$(ids "$fact")" "$fact" --follow reasons --relation assumes
 found "$(ids "$fact" "$rule")" "$fact" --follow effects --relation assumes
 found "$(ids "$origin" "$log" "$note")" "$origin" --follow effects
 found "$(ids "$note")" "$note" --follow effects --depth 0
-"$bin" show "$rule" --follow reasons --depth 4 --json >reasons
+"$bin" tree "$rule" --follow reasons --depth 4 --json >reasons
 jq -e --arg rule "$rule" --arg fact "$fact" --arg note "$note" --arg log "$log" --arg origin "$origin" '
     .result.matches | map(.record.id)==[$rule,$fact,$note,$log,$origin] and map(.depth)==[0,1,2,3,4] and
     .[1].via=={source:$rule,relation:"assumes",target:$fact} and
     .[2].via=={source:$note,relation:"supports",target:$fact} and
     .[3].via.relation=="based-on" and .[4].via.relation=="derived-from"' reasons >/dev/null
-"$bin" show "$fact" --follow effects --brief --limit 2 --json >effects
+"$bin" tree "$fact" --follow effects --brief --limit 2 --json >effects
 jq -e '.result | .omitted==1 and (.matches|length)==2' effects >/dev/null
 mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/linked-index"
 mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
-"$bin" show "$rule" --follow reasons --depth 4 --json | cmp - reasons
-"$bin" show "$fact" --follow effects --brief --limit 2 --json | cmp - effects
+"$bin" tree "$rule" --follow reasons --depth 4 --json | cmp - reasons
+"$bin" tree "$fact" --follow effects --brief --limit 2 --json | cmp - effects
 
 rmdir "$XDG_DATA_HOME/lorebin/index.sqlite"
 mkdir "$tmp/weak"

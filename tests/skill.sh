@@ -14,6 +14,7 @@ grep -Fq '`lorebin skill`' "$stub"
 grep -Fq '`--read-only`' "$stub"
 "$bin" skill >body
 cmp "$guide" body
+test "$(grep -Fc -- '--trace' body)" = 0
 "$bin" skill --json | jq -jer .result | cmp body -
 test ! -e .lorebin
 test -z "$("$bin" skill --hook)"
@@ -227,7 +228,8 @@ example resume | jq -e --arg task "$task" --arg claim "$claim" '
     .claim.task == $task and .claim.id == $claim and (.claim.id | startswith("c-")) and .claim.status == "active") |
     .commands | select(.claim == null and .add[4] == $claim and .finish == null)
 ' >active
-"$bin" show "$id" --trace >/dev/null
+id=$west example reasons | jq -e --arg west "$west" --arg base "$base" '
+    .result.matches | map(.record.id) == [$west, $base]' >/dev/null
 "$bin" show "$id" --history >/dev/null
 "$bin" timeline "$id" | grep -q "$claim"
 "$bin" doctor --tool zig=0.17.1 >/dev/null
@@ -248,6 +250,8 @@ unset LOREBIN_ALLOW_WRITES
 example outcome | jq -e '.result | .record.status == "CLOSED" and .workflow.result == "completed"' >/dev/null
 task=$("$bin" add 'Check blank lines' --require-check)
 dependent=$("$bin" add 'Document the blank line behavior' --requires "$task")
+task=$dependent example 'task prerequisites' | jq -e --arg root "$dependent" --arg child "$task" '
+    .result.matches | map(.record.id) == [$root, $child]' >/dev/null
 claim=$("$bin" claim "$task")
 "$bin" finish "$claim" --result cancelled >/dev/null
 example outcome | jq -e '.result | .record.status == "CLOSED" and .workflow.result == "cancelled"' >/dev/null

@@ -135,9 +135,9 @@ test('only the focused trace uses the given question type to choose a direction'
   assert.deepEqual(lorebinTrace(read, 'rule', 'current', true), ['new'])
   const limits = ['--depth', '5', '--limit', '200']
   assert.deepEqual(commands, [
-    ['show', 'rule', '--trace', ...limits],
-    ['show', 'rule', '--follow', 'reasons', ...limits],
-    ['show', 'rule', '--follow', 'effects', ...limits],
+    ['tree', 'rule', ...limits],
+    ['tree', 'rule', '--follow', 'reasons', ...limits],
+    ['tree', 'rule', '--follow', 'effects', ...limits],
     ['show', 'rule']
   ])
 })

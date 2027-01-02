@@ -27,7 +27,7 @@ function answer(read, item, search) {
     const limit = trace.length + extraLimit
     const raw = selected ? search.ids(question, limit).filter(id => !trace.includes(id)).slice(0, extraLimit) : []
     const {matches, leads} = selected
-      ? read('show', selected, '--follow', kind === 'why' ? 'reasons' : 'effects',
+      ? read('tree', selected, '--follow', kind === 'why' ? 'reasons' : 'effects',
         '--depth', '5', '--limit', String(limit), '--leads', question)
       : {matches: [], leads: []}
     assert.deepEqual(matches.map(match => match.record.id), trace)

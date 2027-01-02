@@ -144,7 +144,7 @@ pub const overview =
     \\Usage:
     \\  lorebin [command] [arguments] [options]
     \\
-    \\With no command, Lorebin runs 'list'.
+    \\With no command, Lorebin runs 'tree'.
     \\
     \\Everyday commands:
     \\  add         Create a task, note, fact or rule
@@ -153,6 +153,7 @@ pub const overview =
     \\
     \\  list        Show open tasks and incoming suggestions
     \\  show        Read a memory or find file mentions with --references
+    \\  tree        Show task prerequisites or follow links from a memory
     \\  context     Resume work, check dependencies or search this checkout
     \\  recall      Find memories, evidence and related suggestions
     \\  timeline    View a memory's timeline or manage planned actions
@@ -217,10 +218,7 @@ pub fn extras(cmd: Command) []const Extra {
     return switch (cmd) {
         .recall => &.{.{ .flag = "--similar", .page = similar }},
         .edit => &.{.{ .flag = "--link", .page = relations }},
-        .show => &.{
-            .{ .flag = "--evidence", .page = evidence },
-            .{ .flag = "--trace", .page = trace },
-        },
+        .show => &.{.{ .flag = "--evidence", .page = evidence }},
         else => &.{},
     };
 }
@@ -233,7 +231,7 @@ const short_options = blk: {
 
 pub const all = blk: {
     @setEvalBranchQuota(500000);
-    var text: Str = "Usage: lorebin [command] [arguments] [options]\n\nWith no command, Lorebin runs 'list'.\n\n";
+    var text: Str = "Usage: lorebin [command] [arguments] [options]\n\nWith no command, Lorebin runs 'tree'.\n\n";
     for (commands.public_commands) |cmd| {
         text = text ++ command(cmd).compact;
         for (extras(cmd)) |other| text = text ++ other.page.compact;
@@ -254,12 +252,12 @@ fn checkWidth(text: Str) !void {
 
 test "the menu highlights everyday commands and the reference covers every command" {
     @setEvalBranchQuota(500000);
-    try std.testing.expectEqual(24, commands.public_commands.len);
+    try std.testing.expectEqual(25, commands.public_commands.len);
     var last: usize = 0;
     inline for (commands.public_commands) |cmd| {
         const name = comptime cmd.path();
         const featured = switch (cmd) {
-            .add, .list, .show, .context, .edit, .recall, .suggestion, .review, .doctor, .timeline, .task, .remove, .serve => true,
+            .add, .list, .show, .tree, .context, .edit, .recall, .suggestion, .review, .doctor, .timeline, .task, .remove, .serve => true,
             else => false,
         };
         try std.testing.expectEqual(@as(usize, @intFromBool(featured)), mem.count(u8, overview, "\n  " ++ name ++ "  "));
@@ -287,12 +285,15 @@ const versions = [_]Option{
     .{ "--tool NAME=VERSION ...", "Compare tool versions" },
     .{ "--dependency NAME=VERSION ...", "Compare dependency versions" },
 };
-const trace_options = [_]Option{
+const tree_options = [_]Option{
+    .{ "--all", "Include closed tasks in the task hierarchy" },
+    .{ "--type task", "Show only the task hierarchy below the given task" },
+    .{ "--brief", "Show a tree of memory IDs and types" },
     .{ "--follow reasons|effects", "Trace links in just one direction" },
     .{ "--leads QUESTION", "With --follow, suggest related text separately" },
-    .{ "--relation VERB", "List direct links or filter a trace by verb" },
+    .{ "--relation VERB", "Follow only links with this verb" },
     .{ "--depth N", "Follow at most N links from the starting memory" },
-    .{ "--limit N", "Show at most N memories (default 30)" },
+    .{ "--limit N", "Show at most N entries (default 30 for a trace)" },
     .{ "--context KEY=VALUE ...", "Set conditions for a trace" },
 } ++ versions;
 const verification = [_]Option{
@@ -501,20 +502,18 @@ pub const ShowView = arguments.ShowView;
 
 pub fn showViewHelp(view: ShowView) Page {
     return switch (view) {
-        .brief => page("Show a short record or suggestion summary.", ShowView.brief.usage(), &.{}, "Include warnings and the next step when available.\nWith --trace, show a tree of memory IDs and types."),
+        .brief => page("Show a short record or suggestion summary.", ShowView.brief.usage(), &.{}, "Include warnings and the next step when available."),
         .full => page("Read a complete record or suggestion.", ShowView.full.usage(), &.{}, "Include the record revision or visible suggestion evidence.\nWith --json, .result.checks lists recorded conditions when present."),
     };
 }
 
-const trace = page("Follow links from one memory.", "show ID --trace", &([_]Option{
-    .{ "--brief", "Show a tree of memory IDs and types" },
-} ++ trace_options),
+const trace_details =
     \\One step crosses one link. The starting memory is at depth 0.
     \\Direct neighbors are 1 step away. Memories reached through one
     \\other memory are 2 steps away. Each memory appears once.
-    \\The arrow shows the saved direction of the link.
-    \\Read → as parent to child and ← as child to parent. For example,
-    \\← implements under a rule means the child task implements the rule.
+    \\Read each branch from the parent down. For example, 'implemented by'
+    \\under a rule leads to the task that implements it. A task directly
+    \\under another task is a prerequisite. 'Required by' goes the other way.
     \\
     \\By default Lorebin follows typed links both ways for up to 2 steps.
     \\Use --follow reasons to find evidence and prerequisites or
@@ -532,8 +531,8 @@ const trace = page("Follow links from one memory.", "show ID --trace", &([_]Opti
     \\rule also shows notes that assess it. These notes provide
     \\context only. The trace stops at each note.
     \\
-    \\Use --relation VERB to filter every step or select a citation
-    \\such as source. Use --relation source to follow a chain of
+    \\Use --depth 1 for direct links. Use --relation VERB to filter
+    \\every step. For example, --relation source follows a chain of
     \\citations. Traces skip links pinned to older revisions.
     \\Use --depth 0 for the starting memory alone. The limit includes it.
     \\
@@ -550,12 +549,11 @@ const trace = page("Follow links from one memory.", "show ID --trace", &([_]Opti
     \\With --brief --json, each match keeps its record, depth, via,
     \\applicability and superseded_by fields.
     \\
-    \\  lorebin show memory-budget --trace
-    \\  lorebin show memory-budget --follow reasons
-    \\  lorebin show batch-limit --follow effects
-    \\  lorebin show memory-budget --trace --brief --depth 1
-    \\  lorebin show batch-limit --trace --relation extends --depth 3
-);
+    \\  lorebin tree memory-budget --follow reasons
+    \\  lorebin tree batch-limit --follow effects
+    \\  lorebin tree memory-budget --relation assumes --depth 1
+    \\  lorebin tree batch-limit --relation extends --depth 3
+;
 
 const evidence = page("Compare a record's saved verification conditions.", "show ID --evidence", &versions,
     \\Read the saved check without changing the record. Files are compared
@@ -866,7 +864,7 @@ pub fn command(cmd: Command) Page {
             \\A condition such as driver=2 also checks a dependency named driver.
             \\Use --context tool.zig=VERSION or --context dependency.driver=VERSION.
             \\File comparisons use the last saved verification.
-            \\An incomplete issue flags omitted links. Use show ID --trace with
+            \\An incomplete issue flags omitted links. Use tree ID with
             \\a larger --limit and --depth to inspect more of the graph.
             \\For a task, check issues and assessments before taking the next step.
             \\For local tasks, --json prepares eligible claim, add and finish
@@ -1043,15 +1041,36 @@ pub fn command(cmd: Command) Page {
             \\  lorebin review --staged
             \\  lorebin review --commit HEAD
         ),
-        .show => page("Read a memory or suggestion. Find source mentions with --references.", "show ID", &([_]Option{
+        .tree => page("Show task prerequisites or follow links from a memory.", "tree [ID]", &tree_options,
+            \\With no ID, show each open goal with its prerequisites below it.
+            \\Running 'lorebin' without a command shows the same tree.
+            \\Use 'tree ID --type task' to start at one task. Both views follow
+            \\requires links to any depth. Only a completed task satisfies a prerequisite.
+            \\
+            \\A shared task expands once. On other branches, Lorebin keeps the ID
+            \\highlighted and dims the rest of the row. Without color, the label is
+            \\[shared task]. This also applies to --brief.
+            \\
+            \\Use --depth 0 for goals alone. In the task hierarchy, --json lists
+            \\matches by depth and marks shared rows with repeated: true.
+            \\Each row counts toward --limit. Use --quiet for each ID once.
+            \\
+            \\  lorebin tree
+            \\  lorebin tree --all
+            \\  lorebin tree ship-importer --type task
+            \\
+            \\With an ID or slug, trace links from any task, note, fact or rule.
+            \\This view includes closed tasks and shows up to 30 memories by default.
+            \\
+        ++ "\n" ++ trace_details),
+        .show => page("Read a memory or suggestion. Find source mentions with --references.", "show ID", &.{
             .{ "--brief | --full", "Select a level of detail" },
             .{ "--revision HASH", "Read an exact record revision" },
             .{ "--format markdown", "Print the stored Markdown" },
             .{ "--history", "List revisions, claims or suggestion events" },
             .{ "--references", "Find mentions in records, attachments and files" },
             .{ "--evidence", "Compare the conditions of the last recorded check" },
-            .{ "--trace", "Follow typed links both ways (default 2 steps)" },
-        } ++ trace_options),
+        },
             \\Read the title and summary first. Use 'timeline ID' to see actions.
             \\Tasks show the next step and any blockers. Notes show metrics
             \\and the recorded command. Use --brief for a short summary, --full for
@@ -1077,21 +1096,11 @@ pub fn command(cmd: Command) Page {
             \\replacements, file changes and unmet prerequisites.
             \\
             \\With --references, use PROJECT/ID to find qualified mentions in
-            \\this checkout. Use --tool and --dependency to compare versions.
-            \\
-            \\Each step in --trace crosses one link. Use --follow reasons for
-            \\evidence and prerequisites or --follow effects for dependents.
-            \\The starting memory is at depth 0. Use --depth 1 for direct neighbors.
-            \\Each memory appears once. Read → as parent to child and ← as child
-            \\to parent. Use --brief for just IDs and types.
-            \\Use --relation VERB alone for direct links or with --trace to filter
-            \\every step. See 'show --trace --help' and 'edit --link --help'.
+            \\this checkout. Use 'show ID --evidence' to compare versions.
+            \\Use 'tree ID' to follow links from a memory.
             \\
             \\  lorebin show config --history
             \\  lorebin show config --references
-            \\  lorebin show memory-budget --trace
-            \\  lorebin show memory-budget --trace --brief --depth 1
-            \\  lorebin show memory-budget --relation assumes
         ),
         .edit => sharedPage(&.{.verification}, "Edit a memory, suggestion or draft.", "edit ID", &(labels ++ [_]Option{
             .{ "--link TARGET | --unlink TARGET", "Add or remove a link (repeatable)" },
@@ -1259,7 +1268,7 @@ pub const discovery = struct {
 
     fn entry(cmd: Command) Entry {
         return .{ .command = cmd.path(), .purpose = command(cmd).purpose, .effect = switch (cmd) {
-            .version, .help, .list, .show, .context, .recall, .resolve, .doctor, .query, .completion => .read,
+            .version, .help, .list, .show, .tree, .context, .recall, .resolve, .doctor, .query, .completion => .read,
             .review, .timeline, .skill, .policy, .project => .mixed,
             .task, .add, .edit, .remove, .draft, .suggestion, .sync, .serve => .write,
         } };
@@ -1297,7 +1306,8 @@ pub const discovery = struct {
             .help, .version, .completion, .skill => &.{ "context", "list", "recall" },
             .context => &.{ "show", "recall", "resolve", "claim" },
             .recall => &.{ "show", "list", "resolve" },
-            .show => &.{ "context", "recall", "timeline" },
+            .show => &.{ "tree", "context", "recall", "timeline" },
+            .tree => &.{ "list", "show", "context" },
             else => &.{ "recall", "show", "timeline" },
         };
     }

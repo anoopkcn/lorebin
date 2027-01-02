@@ -239,22 +239,19 @@ Added <span>cy0en8z25kyn</span> <var>task</var> Split large CSV imports</code></
 
       <h3 id="trace">Trace a decision</h3>
       <p>Start at the batch limit and follow its links back to the test.</p>
-      <pre class="commands"><code><b>lorebin</b> show <var>batch-limit</var> <span class="option">--trace</span></code></pre>
+      <pre class="commands"><code><b>lorebin</b> tree <var>batch-limit</var></code></pre>
       <pre class="output tree detailed"><code><span>bjfv</span> <var>rule</var> Limit CSV batches to 1,000 rows · <span>batch-limit</span>
-│
-├── <span>796y</span> <var>fact</var> A 2,000-row batch exceeds the worker's 256 MiB budget · <span>memory-budget</span>
-│     <b>Link</b>          → assumes
-│   │
-│   └── <span>mpf5</span> <var>note</var> CSV batch test · <span>batch-test</span>
-│         <b>Link</b>          ← supports
-│
-└── <span>cy0e</span> <var>open task</var> Split large CSV imports · <span>split-csv</span>
-      <b>Link</b>          ← implements</code></pre>
+├── <b>assumes</b>
+│   <span>796y</span> <var>fact</var> A 2,000-row batch exceeds the worker's 256 MiB budget · <span>memory-budget</span>
+│   └── <b>supported by</b>
+│       <span>mpf5</span> <var>note</var> CSV batch test · <span>batch-test</span>
+└── <b>implemented by</b>
+    <span>cy0e</span> <var>task</var> Split large CSV imports · <span>split-csv</span></code></pre>
       <p><strong>One step crosses one link.</strong> The rule is the starting memory at depth 0. The fact and the task are each one step away. The test note is two steps away because you reach it through the fact. Each memory appears once at its shortest distance.</p>
       <p>Use <code class="nowrap">--follow reasons</code> to see the fact behind the rule and the test note that supports it. Use <code class="nowrap">--follow effects</code> to see the task that implements the rule.</p>
-      <pre class="commands"><code><b>lorebin</b> show <var>batch-limit</var> <span class="option">--follow</span> reasons
-<b>lorebin</b> show <var>batch-limit</var> <span class="option">--follow</span> effects</code></pre>
-      <p>The arrows show the saved direction. Read <code>→</code> from parent to child and <code>←</code> from child to parent. The rule <strong>assumes</strong> the fact. The note <strong>supports</strong> that same fact. Open the note to see the measurements.</p>
+      <pre class="commands"><code><b>lorebin</b> tree <var>batch-limit</var> <span class="option">--follow</span> reasons
+<b>lorebin</b> tree <var>batch-limit</var> <span class="option">--follow</span> effects</code></pre>
+      <p>Read the branches from the top down. The rule <strong>assumes</strong> the fact, which is <strong>supported by</strong> the test note. Open the note to see the measurements.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>batch-test</var> <span class="option">--brief</span></code></pre>
       <pre class="output"><code><span>mpf56zb21yh3</span> <var>note</var> CSV batch test
 <span>batch-test</span>
@@ -273,7 +270,7 @@ Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
       <pre class="commands"><code><b>lorebin</b> recall <span class="option">--local --expand</span> <span class="string">"CSV batch test"</span></code></pre>
       <h4 id="trace-leads">Look beyond the trace</h4>
       <p>Suppose you stop after one step. The trace reaches the budget, but the test is two steps away. Add <code>--leads</code> with a question to look for related text. Use <code>jq</code> to print the slugs in each group.</p>
-      <pre class="commands"><code><b>lorebin</b> show <var>batch-limit</var> <span class="option">--follow</span> reasons <span class="option">--depth</span> 1 \
+      <pre class="commands"><code><b>lorebin</b> tree <var>batch-limit</var> <span class="option">--follow</span> reasons <span class="option">--depth</span> 1 \
   <span class="option">--leads</span> <span class="string">"Which CSV batch test measured peak memory?"</span> <span class="option">--json</span> \
   | <b>jq</b> <span class="option">-c</span> <span class="string">'.result | {trace: [.matches[].record.slug], leads: [.leads[].record.slug]}'</span></code></pre>
       <pre class="output"><code>{"trace":["batch-limit","memory-budget"],"leads":["batch-test"]}</code></pre>
@@ -282,17 +279,15 @@ Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
       <p>The deeper trace reached the test through a saved link. A text match alone would not establish that connection.</p>
       <h4 id="impact">What if the worker gets 512 MiB?</h4>
       <p>Start at the fact whose conditions changed. Add <code>--brief</code> for a tree of memory IDs and types. Each branch shows how you reached a memory from the starting point.</p>
-      <pre class="commands"><code><b>lorebin</b> show <var>memory-budget</var> <span class="option">--trace --brief</span></code></pre>
+      <pre class="commands"><code><b>lorebin</b> tree <var>memory-budget</var> <span class="option">--brief</span></code></pre>
       <pre class="output tree"><code><span>796y</span> <var>fact</var>
-│
 ├── <span>bjfv</span> <var>rule</var>
 │   └── <span>cy0e</span> <var>task</var>
-│
 └── <span>mpf5</span> <var>note</var></code></pre>
       <p>The rule is now one step away. The task sits under the rule because that is how the trace reached it. If several paths reach the same memory, the tree shows the first shortest path. Omit <code>--brief</code> to see titles, link direction and warnings. Review the rule and repeat the test before raising the limit.</p>
       <p>Filter the links to find rules that assume the budget. Then check whether any other rules extend the batch limit.</p>
-      <pre class="commands"><code><b>lorebin</b> show <var>memory-budget</var> <span class="option">--relation</span> assumes
-<b>lorebin</b> show <var>batch-limit</var> <span class="option">--trace --relation</span> extends <span class="option">--depth</span> 3</code></pre>
+      <pre class="commands"><code><b>lorebin</b> tree <var>memory-budget</var> <span class="option">--relation</span> assumes <span class="option">--depth</span> 1
+<b>lorebin</b> tree <var>batch-limit</var> <span class="option">--relation</span> extends <span class="option">--depth</span> 3</code></pre>
       <h4 id="pin-example">Keep the original measurement</h4>
       <p>Preview a <a href="#citations">citation to the exact test revision</a>. Copy <code>.result.record.revision</code> from the first command into both places marked <code>HASH</code>.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>batch-test</var> <span class="option">--json</span></code></pre>
@@ -386,6 +381,11 @@ The first patch dropped row 1,001.</code></pre>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Release the importer"</span> <span class="option">--slug</span> <var>ship-importer</var> <span class="option">--link</span> <var>split-csv</var>
 <b>lorebin</b> list <span class="option">--ready</span>
 <b>lorebin</b> list <span class="option">--blocked</span></code></pre>
+      <p>Run <code>lorebin</code> to see why the release is blocked. It shows the same tree as <code>lorebin tree</code>, with the goal first and its prerequisites underneath.</p>
+      <pre class="commands"><code><b>lorebin</b></code></pre>
+      <pre class="output tree"><code><span>4ckr</span> <var>task</var> Release the importer · <span>ship-importer</span>
+└── <span>cy0e</span> <var>task</var> Split large CSV imports · <span>split-csv</span></code></pre>
+      <p>Use <code>lorebin tree ship-importer --type task</code> to focus on this goal. Completed tasks disappear from the hierarchy unless you add <code>--all</code>.</p>
       <p>The fix appears in the ready list and the release appears in the blocked list. Claim the fix. Save the claim ID beginning with <code>c-</code> and use it in place of <code>CLAIM</code>.</p>
       <pre class="commands"><code><b>lorebin</b> claim <var>split-csv</var></code></pre>
       <p>For this walkthrough, assume the fix preserved all 1,001 rows. In your own project, run the test and record the result you observed.</p>
@@ -447,7 +447,7 @@ The first patch dropped row 1,001.</code></pre>
         </tbody>
       </table>
       <p>Use <code>recall --brief</code> for one main passage per record or <code>--titles</code> for IDs and titles only. Narrow the matches with <code>--type</code>, <code>--tag</code> or a task status such as <code>--status open</code>. Use <code>--full</code> to see broad matches with their passages, paths and reasons.</p>
-      <p>Run <code>lorebin</code> to see open tasks and incoming suggestions under Inbox, and closed tasks, notes, facts and rules under Records. <code>lorebin list</code> and <code>lorebin ls</code> show the same overview. To browse it in an editor, pipe it there, as in <code>lorebin list | nvim -</code>. <code>list --records</code> shows notes, facts, rules and closed tasks. Use <code>list --all</code> to include private drafts and sent suggestions too. Narrow the results with <code>--type</code>, <code>--file</code> or <code>--tag</code>.</p>
+      <p>Run <code>lorebin list</code> or <code>lorebin ls</code> for an overview. Inbox shows open tasks and incoming suggestions. Records shows closed tasks, notes, facts and rules. To browse the overview in an editor, pipe it there, as in <code>lorebin list | nvim -</code>. Use <code>list --records</code> for records alone or <code>list --all</code> to include private drafts and sent suggestions too. Narrow the results with <code>--type</code>, <code>--file</code> or <code>--tag</code>.</p>
       <h3 id="expand">Find evidence without a saved link</h3>
       <p>Use <code>lorebin recall --local --expand "QUESTION"</code> to search again using words from the first three matches.</p>
       <p>Look for <strong>Text lead</strong> and the shared words. Open the record to check whether it answers your question. Saved links take priority. Linked memories and text leads together add up to three records.</p>
@@ -459,19 +459,21 @@ The first patch dropped row 1,001.</code></pre>
       <p>Before saving another record about the same issue, try <code>lorebin recall --similar "TITLE"</code>. The <code>add --check</code> command writes a record if it finds no likely duplicate.</p>
 
       <h2 id="links">Follow and edit links</h2>
-      <p>Run <code>lorebin show ID --trace</code> to follow <a href="#relations">typed relations</a> in both directions. Each record appears once, along the first shortest path to it. Arrows show the direction of the saved link. Use <code>--brief</code> to see just IDs and types.</p>
+      <p>Run <code>lorebin</code> or <code>lorebin tree</code> for the <a href="#release-example">open task hierarchy</a>. Each task requires the tasks directly below it. Cancelled tasks and tasks with an unknown outcome still block their dependents.</p>
+      <p>When several tasks require the same prerequisite, Lorebin expands it once. On other branches, the ID stays highlighted and the rest of the row is dim. Without color, the label is <code>[shared task]</code>. This also applies to <code>--brief</code>.</p>
+      <p>Use <code>lorebin tree ID</code> to follow <a href="#relations">typed relations</a> in both directions from any memory. Each record appears once, along the first shortest path to it. Read the labels from parent to child. Use <code>--brief</code> to see just IDs and types.</p>
       <p>By default a trace follows up to two steps and shows up to 30 memories, including the starting memory. Use <code>--depth 1</code> for direct neighbors, <code>--depth 0</code> for the starting memory alone or <code>--limit N</code> to change how many memories appear.</p>
-      <p>Use <code>--relation VERB</code> alone to list matching direct links. Combine it with <code>--trace</code> to filter every step.</p>
+      <p>Use <code>tree ID --relation VERB</code> to filter every step. Add <code>--depth 1</code> to show just the starting memory and its matching direct links.</p>
       <h3 id="follow">Trace reasons and effects</h3>
-      <p>Use <code class="nowrap">show ID --follow reasons</code> to look for evidence and prerequisites or <code class="nowrap">show ID --follow effects</code> to find work that depends on a memory. See <a href="#trace">both directions in the walkthrough</a>.</p>
+      <p>Use <code class="nowrap">tree ID --follow reasons</code> to look for evidence and prerequisites or <code class="nowrap">tree ID --follow effects</code> to find work that depends on a memory. See <a href="#trace">both directions in the walkthrough</a>.</p>
       <p>When an effects branch ends at a rule, Lorebin also shows notes that <strong>assess</strong> the rule and stops at those notes. They provide context about the decision. An explicit <code>--relation</code> filter skips this extra step.</p>
       <p>Use <code>--leads "QUESTION"</code> with either direction to <a href="#trace-leads">look beyond the saved links</a>.</p>
       <p>With either <code>--follow</code> direction, the trace has priority. Up to three suggestions can use the remaining slots within <code>--limit</code>. In text output, <strong>Text lead</strong> identifies the memory and words behind a suggestion. Check the suggested record and its revision before relying on it. Shared words alone cannot establish a dependency.</p>
       <h3 id="citations">Cite an exact revision</h3>
       <p>To preserve the evidence behind a conclusion, read <code>.result.record.revision</code> from <code>lorebin show NOTE --json</code>. Use this hash in <code>lorebin edit FACT --based-on NOTE@HASH</code>. You can <a href="#pin-example">preview a citation</a> with <code>--dry-run</code>.</p>
-      <p>Follow citations with <code>lorebin show FACT --trace --relation based-on</code>. If the note changes, traces skip the old revision. Read it with <code>lorebin show NOTE --revision HASH</code>. <code>HASH</code> can be the first four or more characters if no other revision starts with them. A separate unpinned link still follows the current note.</p>
+      <p>Follow citations with <code>lorebin tree FACT --relation based-on</code>. If the note changes, traces skip the old revision. Read it with <code>lorebin show NOTE --revision HASH</code>. <code>HASH</code> can be the first four or more characters if no other revision starts with them. A separate unpinned link still follows the current note.</p>
       <p>Both <code>--follow</code> modes include <code>based-on</code> and <code>derived-from</code> citations. If a branch runs out of typed links and specific citations, Lorebin checks for <code>source</code> citations in the same direction and stops after one more step. A general citation may only give background. Check the record before relying on it.</p>
-      <p>More specific paths take priority, even when a general citation would reach the same memory sooner. Add <code class="nowrap">--relation source</code> to <code>--trace</code> to follow a chain of general citations.</p>
+      <p>More specific paths take priority, even when a general citation would reach the same memory sooner. Use <code class="nowrap">tree ID --relation source</code> to follow a chain of general citations.</p>
       <h3 id="unlink">Remove a link</h3>
       <p>Run <code>lorebin edit SOURCE --unlink TARGET</code> with the records in their original order. If several links match, choose one with <code>--relation VERB</code> and, for a pinned citation, <code>TARGET@HASH</code>. Removing a link keeps both records.</p>
 

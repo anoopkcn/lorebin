@@ -21,7 +21,7 @@ function scenario(id,steps) {
 test('the workflow runner rejects external commands, paths and editors',()=>{
   for (const action of [['sh','-c','false'],['lorebin','edit','--edit'],['lorebin','project','--join'],['lorebin','recall','--root','/'],['lorebin','review','--file','../outside']]) assert(!permitted(action))
   assert(permitted(['lorebin','help','resolve','--json']))
-  assert(permitted(['lorebin','show','import-tail','--follow','reasons','--depth','3']))
+  assert(permitted(['lorebin','tree','import-tail','--follow','reasons','--depth','3']))
   for (const flag of ['--setup','--remove','--force','--hook']) assert(!permitted(['lorebin','skill',flag]))
 })
 

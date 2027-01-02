@@ -107,14 +107,15 @@
                 </li>
               </ol>
             </div>
-            <pre class="shell" aria-label="Command and condensed trace"><code><b>$</b> lorebin show <b>batch-limit</b> <em>--trace</em>
+            <pre class="shell" aria-label="Command and condensed trace"><code><b>$</b> lorebin tree <b>batch-limit</b>
 
 <b>bjfv</b> <i>rule</i> Limit CSV batches to 1,000 rows
-│
-├── <b>796y</b> <i>fact</i> <em>→ assumes</em> <b>memory-budget</b>
-│   └── <b>mpf5</b> <i>note</i> <em>← supports</em> <b>batch-test</b>
-│
-└── <b>cy0e</b> <i>open task</i> <em>← implements</em> <b>split-csv</b></code></pre>
+├── <em>assumes</em>
+│   <b>796y</b> <i>fact</i> <b>memory-budget</b>
+│   └── <em>supported by</em>
+│       <b>mpf5</b> <i>note</i> <b>batch-test</b>
+└── <em>implemented by</em>
+    <b>cy0e</b> <i>task</i> <b>split-csv</b></code></pre>
           </article>
           <article class="recheck">
             <div class="agent">

@@ -61,6 +61,8 @@ grep -Fq 'default type is task' help
 printf '%s\n' "$menu" | grep -Eq '^  edit +Update a memory'
 grep -Fq '  edit ID' reference
 printf '%s\n' "$menu" | grep -Eq '^  list +Show open tasks and incoming suggestions'
+printf '%s\n' "$menu" | grep -Fq "With no command, Lorebin runs 'tree'."
+grep -Fq "With no command, Lorebin runs 'tree'." reference
 printf '%s\n' "$menu" | grep -Eq '^  doctor +Check project memory'
 grep -Fq '  project [--init]' reference
 grep -Fq '  doctor' reference
@@ -69,10 +71,15 @@ grep -Fq '  doctor' reference
 grep -Fq 'VISUAL or EDITOR' help
 grep -Fq '  recall --similar ' reference
 grep -Fq '  show ID --evidence ' reference
-grep -Fq '  show ID --trace [--brief]' reference
-"$bin" show --trace --help >trace-help
-grep -Fq "One step crosses one link" trace-help
-"$bin" show --brief --trace -h | cmp - trace-help
+grep -Fq '  tree [ID]' reference
+test "$(grep -Fc -- '--trace' reference)" = 0
+"$bin" tree --help >tree-help
+grep -Fq 'One step crosses one link' tree-help
+"$bin" tree --brief -h | cmp - tree-help
+"$bin" show --help >show-help
+test "$(grep -Ec -- '--trace|--follow|--depth|--leads|--relation|--context|--limit|--tool|--dependency' show-help)" = 0
+expect_error 2 show --trace --help
+grep -Fq 'lorebin tree ID' err
 "$bin" doctor --help | grep -Fq '  lorebin doctor --since HEAD'
 grep -Fq '  skill ' reference
 grep -Fq '  edit SOURCE --link TARGET' reference
@@ -101,12 +108,12 @@ expect_error 2 --help --all --all
 "$bin" project --help | cmp - help
 test ! -e .lorebin
 expect_error 2 -x
-for command in add list show edit remove context recall accept dismiss review timeline claim finish reopen resolve project policy serve sync doctor query skill completion; do
+for command in add list show tree edit remove context recall accept dismiss review timeline claim finish reopen resolve project policy serve sync doctor query skill completion; do
     "$bin" "$command" --help >help
     "$bin" --root missing "$command" --help --json | jq -j .result | cmp - help
     grep -q "lorebin $command" help
 done
-for view in brief full history references trace; do
+for view in brief full history references; do
     "$bin" show "--$view" --help >help
     "$bin" --root missing show "--$view" --help | cmp - help
     "$bin" show "--$view" --help --json | jq -j .result | cmp - help
@@ -281,7 +288,7 @@ mkdir browse
     "$bin" project --init >/dev/null
     printf 'Inbox empty\n\nRecords empty\n' >expected
     "$bin" list | cmp - expected
-    "$bin" | cmp - expected
+    "$bin" | grep -Fxq 'No matching tasks.'
     test "$("$bin" list --tag missing)" = "No matching tasks, suggestions or records."
     test "$("$bin" list --all)" = "No matching items in this project."
     test -z "$("$bin" list --mine)"
@@ -299,10 +306,13 @@ mkdir browse
     new=$("$bin" add --type fact "Revised finding" --supersedes "$old")
     decision=$("$bin" add "Selected method" --type rule)
     "$bin" list >summary
-    "$bin" | cmp - summary
-    "$bin" --root . --read-only | cmp - summary
-    test "$("$bin" --json)" = "$("$bin" list --json)"
-    test "$("$bin" --quiet)" = "$("$bin" list --quiet)"
+    "$bin" ls | cmp - summary
+    printf '%s [task] Waiting task\n└── %s [task] First task\n' "$second" "$first" >hierarchy
+    "$bin" tree | cmp - hierarchy
+    "$bin" | cmp - hierarchy
+    "$bin" --root . --read-only | cmp - hierarchy
+    test "$("$bin" --json)" = "$("$bin" tree --json)"
+    test "$("$bin" --quiet)" = "$("$bin" tree --quiet)"
     {
         echo 'Inbox 2 tasks · 0 notes · 1 fact · 0 rules'
         sed -n '2,4p' summary

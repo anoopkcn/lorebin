@@ -18,6 +18,7 @@ const evidence = @import("../storage/evidence.zig");
 pub const View = enum { direct, trace };
 pub const Follow = enum { reasons, effects };
 pub const Edge = retrieval.Edge;
+pub const TaskTree = @import("TaskTree.zig");
 
 pub const neighbor_query =
     \\SELECT r.id, l.kind, l.target, l.position, 1, l.supersedes, l.contradicts, l.is_constraint, l.revision FROM records r JOIN links l USING(doc)

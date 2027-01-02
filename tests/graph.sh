@@ -91,7 +91,9 @@ test ! -e unexpected
 "$bin" show normal >output
 grep -A1 -Fx 'Based on' output | grep -Fxq "  $finding"
 grep -A1 -Fx 'Assumes' output | grep -Fxq "  $constraint (constraint)"
-for args in 'show priority --relation extends' 'recall sender.batch_size --limit 20' 'resolve sender.batch_size --context driver=2 --context lane=normal'; do
+"$bin" tree priority --relation extends --depth 1 --json | jq -e --arg id "$default" '
+    .result.matches | length == 2 and .[1].record.id == $id and .[1].via.relation == "extends"' >/dev/null
+for args in 'recall sender.batch_size --limit 20' 'resolve sender.batch_size --context driver=2 --context lane=normal'; do
     "$bin" $args >output
     grep -Fxq "  Based on      $finding" output
     grep -Fxq "  Assumes       $constraint (constraint)" output
@@ -132,7 +134,9 @@ for args in 'show priority' 'show priority --brief'; do
     grep -A1 -Fx 'Data' output | grep -Fxq '  {"limit":4}'
     grep -A1 -Fx 'Rationale' output | grep -Fxq '  Bound latency.'
 done
-for args in 'show normal --relation extends' 'recall --subject sender.batch_size' 'recall --brief --file priority.json' 'resolve sender.batch_size --context driver=2 --context lane=priority'; do
+"$bin" tree normal --relation extends --depth 1 --json | jq -e --arg id "$special" --arg rule "$recheck" '
+    .result.matches | any(.record.id == $id and .depth == 1 and .content.recheck == $rule)' >/dev/null
+for args in 'recall --subject sender.batch_size' 'recall --brief --file priority.json' 'resolve sender.batch_size --context driver=2 --context lane=priority'; do
     "$bin" $args >output
     test "$(grep -Fc "$recheck" output)" = 1
     grep -Fxq "  Recheck       $recheck" output
@@ -143,23 +147,23 @@ done
 "$bin" recall --brief --file priority.json --json | jq -e --arg rule "$recheck" '.result.matches[0] | .content.recheck == $rule and (.omitted_context | not) and all(.passages[]; .text != $rule)' >/dev/null
 "$bin" recall --file priority.json --max-bytes 16 --json | jq -e '.result.matches[0] | .omitted_context and .content.recheck == null and .content.data.limit == 4' >/dev/null
 "$bin" recall --file priority.json --max-bytes 16 | grep -q 'More context'
-"$bin" show priority --trace --depth 4 --json >reasons
+"$bin" tree priority --depth 4 --json >reasons
 "$bin" recall "$subject" --context driver=2 --dependency driver=3 --json | jq -e --arg id "$obs" '.result.matches | any(.record.id==$id and .applicability=="matches" and .check.status=="changed")' >/dev/null
-"$bin" show priority --trace --depth 4 --dependency driver=3 --json | jq -e --arg id "$obs" '.result.matches | any(.record.id==$id and .check.status=="changed")' >/dev/null
+"$bin" tree priority --depth 4 --dependency driver=3 --json | jq -e --arg id "$obs" '.result.matches | any(.record.id==$id and .check.status=="changed")' >/dev/null
 jq -e --arg w "$work" --arg obs "$obs" --arg f "$finding" --arg c "$constraint" --arg d "$default" --arg p "$special" '.result.matches | map(.record.id) | sort == ([$w,$obs,$f,$c,$d,$p] | sort)' reasons >/dev/null
-"$bin" show investigate --trace --depth 4 --json | jq -e --arg id "$special" '.result.matches | any(.record.id==$id and .depth==4)' >/dev/null
-"$bin" show priority --trace --depth 0 --json | jq -e '.result.matches|length==1' >/dev/null
-"$bin" show priority --trace --depth 4 --limit 2 --json | jq -e '.result.omitted==4' >/dev/null
+"$bin" tree investigate --depth 4 --json | jq -e --arg id "$special" '.result.matches | any(.record.id==$id and .depth==4)' >/dev/null
+"$bin" tree priority --depth 0 --json | jq -e '.result.matches|length==1' >/dev/null
+"$bin" tree priority --depth 4 --limit 2 --json | jq -e '.result.omitted==4' >/dev/null
 "$bin" edit replay --link priority >/dev/null
-"$bin" show priority --trace --depth 4 --json | jq -e '.result.matches|length==6' >/dev/null
+"$bin" tree priority --depth 4 --json | jq -e '.result.matches|length==6' >/dev/null
 "$bin" edit replay --unlink priority >/dev/null
 "$bin" recall "$subject" --json >before
-"$bin" show priority --trace --depth 4 --json >reasons
+"$bin" tree priority --depth 4 --json >reasons
 mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/old-index"
 mkdir "$XDG_DATA_HOME/lorebin/index.sqlite"
 "$bin" recall "$subject" --json | cmp - before
 "$bin" resolve "$subject" --context driver=2 --context lane=priority --json | cmp - resolved
-"$bin" show priority --trace --depth 4 --json | cmp - reasons
+"$bin" tree priority --depth 4 --json | cmp - reasons
 mv "$XDG_DATA_HOME/lorebin/index.sqlite" "$tmp/blocked"
 "$bin" sync >/dev/null
 "$bin" recall "$subject" --json | cmp - before

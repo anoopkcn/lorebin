@@ -51,14 +51,14 @@ function followLinks(links, start, kind) {
   return [...seen.keys()]
 }
 
-function lorebinTrace(read, start, kind, focused, previous = false) {
+function lorebinTrace(read, start, kind, focused, legacy = false) {
   if (kind === 'current') {
     const replacements = read('show', start).superseded_by
     return replacements?.length ? replacements : [start]
   }
-  const follow = focused ? ['--follow', kind === 'why' ? 'reasons' : 'effects'] : ['--trace']
-  if (focused && previous) follow.unshift('--trace')
-  const {matches, omitted} = read('show', start, ...follow, '--depth', String(depth), '--limit', '200')
+  const command = legacy ? ['show', start, '--trace'] : ['tree', start]
+  if (focused) command.push('--follow', kind === 'why' ? 'reasons' : 'effects')
+  const {matches, omitted} = read(...command, '--depth', String(depth), '--limit', '200')
   assert.equal(omitted, 0)
   return matches.map(match => match.record.id)
 }
@@ -82,11 +82,11 @@ function answer(item, binaries, dir, home) {
       [[name, 'given', words(question + ' ' + title, count, start)], [name, 'question', words(question, count, start)]]),
     ['links', 'given', followLinks(links, start, kind)], ['links', 'question', followLinks(links, first, kind)]
   ]
-  for (const [name, binary, focused] of binaries) {
+  for (const [name, binary, focused, legacy] of binaries) {
     const {read} = session(binary, dir, path.join(home, name))
     const [match] = read('recall', '--local', '--limit', '1', question).matches
     for (const method of focused ? [name, focused] : [name]) {
-      const run = id => lorebinTrace(read, id, kind, method === focused, name === 'previous')
+      const run = id => lorebinTrace(read, id, kind, method === focused, legacy)
       const given = run(start)
       const found = !match ? [] : match.record.id === start ? given : run(match.record.id)
       answers.push([method, 'given', given], [method, 'question', found])
@@ -109,8 +109,10 @@ function writeVariant(dir, records, question, variant) {
 
 function trace(builds, withTemp) {
   const binaries = builds.map(([name, binary]) => {
-    const supported = execFileSync(binary, ['show', '--trace', '--help'], {encoding: 'utf8'}).includes('--follow')
-    return [name, binary, supported && (name === 'lorebin' ? 'focused' : 'previous-focused')]
+    const help = execFileSync(binary, ['--help', '--all'], {encoding: 'utf8'})
+    const legacy = name === 'previous' && !/^  tree /m.test(help)
+    const focused = help.includes('--follow') && (name === 'lorebin' ? 'focused' : 'previous-focused')
+    return [name, binary, focused, legacy]
   })
   const rows = cases.questions.flatMap(question => variants(question).flatMap(variant => withTemp(home => {
     const dir = path.join(home, 'project')

@@ -14,7 +14,7 @@ const Str = []const u8;
 
 pub const commands = struct {
     pub const Task = enum { list, claim, renew, release, finish, reopen };
-    pub const Show = enum { item, history, references, evidence, trace };
+    pub const Show = enum { item, history, references, evidence };
     pub const Suggestion = enum { list, history, review, request, reply, accept, dismiss, withdraw, process };
     pub const Draft = enum { list, edit, submit, discard };
     pub const Project = enum { show, init, status, list, join, leave, connections, connect, disconnect, scope, discover, prefer, forget, slug, @"remove-slug", prune, fork };
@@ -26,6 +26,7 @@ pub const commands = struct {
         context,
         list: enum { overview, records },
         show: Show,
+        tree,
         edit,
         remove,
         resolve,
@@ -61,6 +62,7 @@ pub const commands = struct {
         .remove,
         .{ .list = .overview },
         .{ .show = .item },
+        .tree,
         .context,
         .recall,
         .timeline,
@@ -264,7 +266,7 @@ pub const access = struct {
     fn operation(args: Args) ?Write {
         const dry = args.flagIndex("--dry-run") != null;
         return switch (args.topic) {
-            .version, .help, .review, .completion, .recall, .context, .list, .show, .resolve, .doctor, .query => null,
+            .version, .help, .review, .completion, .recall, .context, .list, .show, .tree, .resolve, .doctor, .query => null,
             .skill => if (dry) null else if (args.flagIndex("--setup") != null) .@"skill.setup" else if (args.flagIndex("--remove") != null) .@"skill.remove" else null,
             .add => if (args.flagIndex("--to") != null) .@"add.to" else if (args.flagIndex("--inbox") != null) .@"add.inbox" else if (args.implicit_draft or args.flagIndex("--draft") != null) .@"add.draft" else if (args.flagIndex("--claim") != null) .@"add.claim" else .add,
             .edit => if (args.implicit_draft or args.flagIndex("--draft") != null) .@"edit.draft" else if (dry) null else .edit,

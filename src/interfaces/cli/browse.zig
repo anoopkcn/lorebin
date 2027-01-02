@@ -300,49 +300,121 @@ fn printNode(node: graph.Node, arena: mem.Allocator, list: *List) !void {
     try list.links(arena, node.links);
 }
 
-const TraceTree = struct {
+const TreePrinter = struct {
     arena: mem.Allocator,
     list: List,
     brief: bool,
+    step: usize,
+    prefix: std.ArrayList(u8) = .empty,
 
     const Path = []const []const usize;
 
-    fn indent(tree: *TraceTree, path: Path) !void {
-        var prefix: std.ArrayList(u8) = .empty;
-        for (path) |others| try prefix.appendSlice(tree.arena, if (others.len == 0) "    " else "│   ");
-        tree.list.prefix = prefix.items;
-        tree.list.indent = path.len * 4;
+    fn branch(tree: TreePrinter, edge: graph.Edge, child: Str) !?Str {
+        const relation = Record.LinkField.parseVerb(edge.relation) orelse return error.InvalidInput;
+        const reverse = eq(edge.source, child);
+        const label: Str = if (reverse) switch (relation) {
+            .REQUIRES => "required by",
+            .EXTENDS => "extended by",
+            .SUPPORTS => "supported by",
+            .INFORMS => "informed by",
+            .PRODUCES => "produced by",
+            .MANDATES => "mandated by",
+            .ASSUMES => "assumed by",
+            .GOVERNS => "governed by",
+            .IMPLEMENTS => "implemented by",
+            .TESTS => "tested by",
+            .GUIDES => "guided by",
+            .EXPLAINS => "explained by",
+            .ASSESSES => "assessed by",
+            .PROMPTS => "prompted by",
+            .QUALIFIES => "qualified by",
+            .REVISITS => "revisited by",
+            .SOURCE => "cited by",
+            .ORIGIN => "origin of",
+            .@"BASED-ON" => "basis for",
+            .@"DERIVED-FROM" => "source for",
+        } else switch (relation) {
+            .REQUIRES => return null,
+            .SOURCE => "cites",
+            .ORIGIN => "originated from",
+            .@"BASED-ON" => "based on",
+            .@"DERIVED-FROM" => "derived from",
+            else => edge.relation,
+        };
+        if (reverse and edge.properties.supersedes) {
+            return try tree.arena.print("{s} ({s}superseded by)", .{ label, if (edge.properties.contradicts) "contradicts, " else "" });
+        }
+        return try edge.properties.describe(tree.arena, label);
     }
 
-    fn row(tree: *TraceTree, node: *const graph.Node, path: Path) !void {
-        const list = &tree.list;
-        const record = node.record;
-        if (path.len > 0) {
-            const above = path[0 .. path.len - 1];
-            try tree.indent(above);
-            if (path.len == 1 or !tree.brief) try terminal.line(list.term, .dim, "{s}│", .{list.prefix});
-            try terminal.print(list.term, .dim, "{s}{s}", .{ list.prefix, if (path[above.len].len == 0) "└── " else "├── " });
+    fn branchWidth(columns: usize, depth: usize) usize {
+        if (columns == 0 or depth == 0) return 4;
+        const available = columns / depth;
+        if (available < 20) return 2;
+        if (available < 28) return 3;
+        return 4;
+    }
+
+    fn indent(tree: *TreePrinter, path: Path) !List {
+        tree.prefix.clearRetainingCapacity();
+        for (path, 0..) |others, i| {
+            if (i + 1 == path.len) {
+                const joint: Str = if (others.len == 0) "└" else "├";
+                const arm: Str = switch (tree.step) {
+                    2 => "─",
+                    3 => "─ ",
+                    else => "── ",
+                };
+                try terminal.print(tree.list.term, .dim, "{s}{s}{s}", .{ tree.prefix.items, joint, arm });
+            }
+            try tree.prefix.appendSlice(tree.arena, if (others.len == 0) " " else "│");
+            try tree.prefix.appendNTimes(tree.arena, ' ', tree.step - 1);
         }
-        try tree.indent(path);
-        list.key_width = 0;
+        var list = tree.list;
+        list.prefix = tree.prefix.items;
+        list.indent = path.len * tree.step;
+        return list;
+    }
+
+    fn row(tree: *TreePrinter, node: anytype, path: Path, has_children: bool) !void {
+        const record = node.record;
+        var list = try tree.indent(path);
+        if (!tree.brief) if (node.via) |edge| {
+            if (try tree.branch(edge, record.id)) |label| {
+                try list.wrapped(list.indent, label, .dim);
+                try terminal.write(list.term, .dim, list.prefix);
+            }
+        };
+        if (has_children) {
+            try tree.prefix.appendSlice(tree.arena, "│");
+            list.prefix = tree.prefix.items;
+        }
+        const repeated = @TypeOf(node.*) == graph.TaskTree.Match and node.repeated;
+        list.dim_details = repeated and list.term.mode != .no_color;
         var label: [48]u8 = undefined;
         const key = list.displayKey(record.id);
-        if (tree.brief) return list.rowAfter(list.indent, key, @tagName(record.type), null, null);
-        try list.rowAfter(list.indent, key, try List.summaryLabel(&label, record), record.title, record.slug);
-        if (node.via) |edge| {
-            const arrow: Str = if (eq(edge.source, record.id)) "←" else "→";
-            try list.field("Link", try tree.arena.print("{s} {s}", .{ arrow, try edge.properties.describe(tree.arena, edge.relation) }));
+        const kind = if (repeated and list.term.mode == .no_color)
+            "shared task"
+        else if (tree.brief or (record.type == .task and eq(record.status.?, "OPEN")))
+            @tagName(record.type)
+        else
+            try List.summaryLabel(&label, record);
+        if (tree.brief) return list.rowAfter(list.indent, key, kind, null, null);
+        try list.rowAfter(list.indent, key, kind, record.title, record.slug);
+        if (@TypeOf(node.*) == graph.Node) {
+            if (record.type != .task) if (record.status) |status| try list.field("Status", status);
+            if (record.conflicts_with) |id| try list.idField("Conflicts with", list.displayKey(id).text);
+            if (node.applicability != .matches) try list.field("Context", @tagName(node.applicability));
+            try list.replacements(node.superseded_by);
         }
-        if (record.type != .task) if (record.status) |status| try list.field("Status", status);
-        if (record.conflicts_with) |id| try list.idField("Conflicts with", list.displayKey(id).text);
-        if (node.applicability != .matches) try list.field("Context", @tagName(node.applicability));
-        try list.replacements(node.superseded_by);
     }
 };
 
-fn printTrace(out: Output, project: Project, registry: ?Registry, result: graph.Result, brief: bool, leads: ?[]const memory.Lead) !void {
+fn printTree(out: Output, project: Project, registry: ?Registry, result: anytype, brief: bool, leads: ?[]const memory.Lead) !void {
     const arena = project.arena;
+    const tasks = @TypeOf(result) == graph.TaskTree;
     if (out.json) {
+        if (tasks) return out.result(result);
         if (leads) |items| {
             if (brief) return out.result(.{ .matches = try result.briefMatches(arena), .omitted = result.omitted, .leads = items });
             return out.result(.{ .attention = result.attention, .resolution = result.resolution, .matches = result.matches, .omitted = result.omitted, .leads = items });
@@ -351,11 +423,14 @@ fn printTrace(out: Output, project: Project, registry: ?Registry, result: graph.
         return out.result(result);
     }
     if (out.quiet) {
-        for (result.matches) |node| try out.printId(node.record.id);
+        for (result.matches) |node| {
+            if (tasks and node.repeated) continue;
+            try out.printId(node.record.id);
+        }
         return;
     }
     var list = out.list();
-    if (result.matches.len == 0) return;
+    if (result.matches.len == 0) return list.hint("No matching tasks.");
     var children: std.StringHashMapUnmanaged(std.ArrayList(usize)) = .empty;
     if (out.tty) {
         var ids: std.ArrayList(Str) = .empty;
@@ -363,18 +438,22 @@ fn printTrace(out: Output, project: Project, registry: ?Registry, result: graph.
         for (leads orelse &.{}) |lead| try ids.append(arena, lead.record.id);
         list.abbreviateIds(project, registry, ids.items);
     }
-    var tree: TraceTree = .{ .arena = arena, .list = list, .brief = brief };
     var max_depth: usize = 0;
+    var roots: std.ArrayList(usize) = .empty;
     for (result.matches, 0..) |node, i| {
         max_depth = @max(max_depth, node.depth);
-        const edge = node.via orelse continue;
+        const edge = node.via orelse {
+            try roots.append(arena, i);
+            continue;
+        };
         const parent = if (eq(edge.source, node.record.id)) edge.target else edge.source;
         const group = try children.getOrPutValue(arena, parent, .empty);
         try group.value_ptr.append(arena, i);
     }
 
+    var tree: TreePrinter = .{ .arena = arena, .list = list, .brief = brief, .step = TreePrinter.branchWidth(list.columns, max_depth) };
     const remaining = try arena.alloc([]const usize, max_depth + 1);
-    remaining[0] = &.{0};
+    remaining[0] = roots.items;
     var depth: usize = 0;
     while (true) {
         const siblings = remaining[depth];
@@ -385,8 +464,9 @@ fn printTrace(out: Output, project: Project, registry: ?Registry, result: graph.
         }
         remaining[depth] = siblings[1..];
         const node = &result.matches[siblings[0]];
-        try tree.row(node, remaining[1 .. depth + 1]);
-        if (children.get(node.record.id)) |group| {
+        const descendants = if (tasks and node.repeated) null else children.get(node.record.id);
+        try tree.row(node, remaining[1 .. depth + 1], descendants != null);
+        if (descendants) |group| {
             depth += 1;
             remaining[depth] = group.items;
         }
@@ -484,26 +564,45 @@ pub fn runGraph(init: std.process.Init, args: *Args, project: Project, out: Outp
         return printResolution(out, project, registry, result);
     }
     const relation = if (try args.once("--relation")) |name| try arguments.parseLinkField(name) else null;
-    const view: graph.View = if (args.topic.show == .trace) .trace else .direct;
     if (try args.once("--follow")) |value| {
         context.follow = std.meta.stringToEnum(graph.Follow, value) orelse return invalid("Use --follow reasons or --follow effects.", .{});
     }
     const question = try args.once("--leads");
     if (question) |value| {
-        if (view != .trace or context.follow == null) return invalid("Use --leads with --follow reasons or effects.", .{});
+        if (context.follow == null) return invalid("Use --leads with --follow reasons or effects.", .{});
         if (mem.trim(u8, value, " \t\n\r").len == 0) return invalid("Supply a question for --leads.", .{});
         if (out.quiet) return invalid("Omit --quiet to keep text leads separate from saved links.", .{});
     }
-    const brief = view == .trace and args.remove("--brief") != null;
-    const depth = if (view == .direct) 1 else try args.count("--depth", 0) orelse 2;
-    const limit = try args.limit() orelse 30;
-    const id = try project.resolve(try args.one());
-    const result = try graph.traverse(id, context, view, relation, depth, limit);
-    if (view == .trace) {
-        const leads = if (question) |text| try lorebin.search.ranking.leads.forTrace(project, result, text, context.follow.?, limit, brief) else null;
-        return printTrace(out, project, registry, result, brief, leads);
+    const brief = args.remove("--brief") != null;
+    const requested_depth = try args.count("--depth", 0);
+    const requested_limit = try args.limit();
+    const kind = try args.recordType();
+    if (kind != null and kind != .task) return invalid("Use --type task for a task hierarchy or omit --type to trace all memory types.", .{});
+    const all = args.remove("--all") != null;
+    if (kind == .task or args.values.items.len == 0) {
+        const root = if (args.values.items.len == 0) null else try project.resolve(try args.one());
+        if (root == null and context.follow != null) return invalid("Supply a starting memory for --follow.", .{});
+        if (question != null or context.conditions.len != 0 or (relation != null and relation != .REQUIRES))
+            return invalid("Use 'tree ID' without --type for a trace with these options.", .{});
+        const result = graph.TaskTree.read(project, .{
+            .root = root,
+            .all = all,
+            .effects = context.follow == .effects,
+            .depth = requested_depth orelse std.math.maxInt(usize),
+            .limit = requested_limit orelse std.math.maxInt(usize),
+        }) catch |err| switch (err) {
+            error.ExpectedTask => return invalid("Start with a task or omit --type task to follow this memory's links.", .{}),
+            else => return err,
+        };
+        return printTree(out, project, registry, result, brief, null);
     }
-    return printGraph(out, project, registry, result);
+    if (all) return invalid("A memory trace already includes closed tasks. Use --all with 'tree' or 'tree ID --type task'.", .{});
+    const depth = requested_depth orelse 2;
+    const limit = requested_limit orelse 30;
+    const id = try project.resolve(try args.one());
+    const result = try graph.traverse(id, context, .trace, relation, depth, limit);
+    const leads = if (question) |text| try lorebin.search.ranking.leads.forTrace(project, result, text, context.follow.?, limit, brief) else null;
+    return printTree(out, project, registry, result, brief, leads);
 }
 
 const ItemView = union(enum) {
@@ -516,14 +615,13 @@ const ItemView = union(enum) {
 pub fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const arena = init.arena.allocator();
     switch (args.topic.show) {
-        .item => if (args.flagIndex("--relation") == null) return showItem(init, args, root, out),
+        .item => return showItem(init, args, root, out),
         .history => return records.runHistory(init, args, root, out),
         else => {},
     }
     const project = try checkout.open(init, root, false);
     defer project.close();
     switch (args.topic.show) {
-        .item, .trace => return runGraph(init, args, project, out),
         .evidence => {
             const options = try arguments.comparisonOptions(arena, args);
             const id = try project.resolve(try args.one());
@@ -542,7 +640,7 @@ pub fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !vo
                 try out.location(try arguments.displayPath(arena, hit.path), hit.line, null, hit.text);
             }
         },
-        .history => unreachable,
+        .item, .history => unreachable,
     }
 }
 
@@ -958,6 +1056,62 @@ fn printWorkSummary(arena: mem.Allocator, record: Record, current: ?WorkContext,
             .next_step = work.next,
         }),
     }
+}
+
+test "tree lines continue through wrapped parents but stop at leaves and repeated tasks" {
+    var tmp: lorebin.testing.TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const task = struct {
+        fn make(id: Str, title: Str, slug: ?Str, parent: ?Str, depth: usize, repeated: bool) graph.TaskTree.Match {
+            return .{
+                .record = mem.zeroInit(Record.Summary, .{ .type = .task, .status = "OPEN", .id = id, .title = title, .slug = slug }),
+                .depth = depth,
+                .via = if (parent) |parent_id| .{ .source = parent_id, .target = id, .relation = "requires" } else null,
+                .repeated = repeated,
+            };
+        }
+    }.make;
+    const goal = task("z7vb", "Improve speech recognition accuracy", "speech", null, 0, false);
+    const parent = task("aftr", "Evaluate the model on real recordings", null, "z7vb", 1, false);
+    const repeated = task("aftr", parent.record.title, null, "z7vb", 1, true);
+    const leaf = task("xwxa", "Establish a baseline for dictation", null, "aftr", 2, false);
+    var buf: [1024]u8 = undefined;
+    var w = std.Io.Writer.fixed(&buf);
+    var out: Output = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 48, .tty = false, .json = false };
+    const tree: graph.TaskTree = .{ .matches = &.{ goal, parent, repeated, leaf }, .omitted = 0 };
+    try printTree(out, project, null, tree, false, null);
+    try std.testing.expectEqualStrings(
+        \\z7vb [task] Improve speech recognition accuracy
+        \\│           · speech
+        \\├─ aftr [task] Evaluate the model on real
+        \\│  │           recordings
+        \\│  └─ xwxa [task] Establish a baseline for
+        \\│                 dictation
+        \\└─ aftr [shared task] Evaluate the model on real
+        \\                      recordings
+        \\
+    , w.buffered());
+    w.end = 0;
+    out.columns = 96;
+    try printTree(out, project, null, tree, true, null);
+    try std.testing.expectEqualStrings(
+        \\z7vb [task]
+        \\├── aftr [task]
+        \\│   └── xwxa [task]
+        \\└── aftr [shared task]
+        \\
+    , w.buffered());
+    w.end = 0;
+    out.term.mode = .escape_codes;
+    try printTree(out, project, null, tree, true, null);
+    try std.testing.expect(mem.find(u8, w.buffered(), "\x1b[2m├── \x1b[0m\x1b[36maftr\x1b[0m \x1b[2m\x1b[35mtask\x1b[0m\n") != null);
+    try std.testing.expect(mem.endsWith(u8, w.buffered(), "\x1b[2m└── \x1b[0m\x1b[36maftr\x1b[0m \x1b[2mtask\x1b[0m\n"));
+    w.end = 0;
+    out.columns = 48;
+    try printTree(out, project, null, tree, false, null);
+    try std.testing.expect(mem.endsWith(u8, w.buffered(), "\x1b[2m└─ \x1b[0m\x1b[36maftr\x1b[0m \x1b[2mtask\x1b[0m \x1b[2mEvaluate the model on real\x1b[0m\n" ++
+        "\x1b[2m   \x1b[0m          \x1b[2mrecordings\x1b[0m\n"));
 }
 
 test "brief excerpts prefer whole words and keep UTF-8 intact" {

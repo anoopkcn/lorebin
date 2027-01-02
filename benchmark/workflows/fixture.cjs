@@ -59,8 +59,8 @@ for (const prompts of [cases,reworded]) prompts.follow = prompts.fix
 
 const correct = 'function keep(index, count) { return index < count }\n'
 const broken = correct.replace('< count','< count - 1')
-const verbs = new Set('help skill context recall search review list show timeline resolve claim finish add edit remove accept reopen project'.split(' '))
-const flags = new Set('help all json read-only brief full quiet records type file diff staged local global similar titles mine ready references history evidence trace follow depth leads subject context status tag limit next check revision request-id claim link message append title draft inbox outbox dry-run release renew lease require-check slug reason rationale metric data format to source based-on derived-from unlink relation connections connected'.split(' ').map(s=>'--'+s))
+const verbs = new Set('help skill context recall search review list show tree timeline resolve claim finish add edit remove accept reopen project'.split(' '))
+const flags = new Set('help all json read-only brief full quiet records type file diff staged local global similar titles mine ready references history evidence follow depth leads subject context status tag limit next check revision request-id claim link message append title draft inbox outbox dry-run release renew lease require-check slug reason rationale metric data format to source based-on derived-from unlink relation connections connected'.split(' ').map(s=>'--'+s))
 
 function permitted(args) {
   return Array.isArray(args) && args.length <= 24 && args.every(x => typeof x === 'string' && x.length <= 500 && !x.includes('\0')) &&

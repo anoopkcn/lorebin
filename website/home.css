@@ -122,7 +122,7 @@ article, .toolbar h2 span { visibility: hidden; }
   .toolbar label { font-size: .81rem; }
   .capabilities label { flex-direction: column; gap: 6px; font-size: .86rem; padding: 10px 5px 12px; }
   .capabilities svg { width: 18px; height: 18px; }
-  .shell code { white-space: pre-line; }
+  article:not(.trace) .shell code { white-space: pre-line; }
   .memories li { font-size: .84rem; }
   .chart { --space: 9px; font-size: .71rem; gap: 16px; padding-block: 6px 14px; }
   .scale::before { height: calc(3.8em + 24px); }

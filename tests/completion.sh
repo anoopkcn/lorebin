@@ -11,6 +11,7 @@ export PATH="$tmp/path:$PATH"
 "$bin" --help --all >reference
 awk '
     /^Values:/ {exit}
+    /^  show ID --evidence / {next}
     /^  [a-z]/ {key = $1}
     /^  / {usage[key] = usage[key] " " $0}
     END {
@@ -131,12 +132,13 @@ check_flags() {
     expect "$common --tool --dependency --since --limit --all" doctor
     expect "$common --file --type --id --limit --local --worktrees --connected --project --global" recall --similar
     filters="$verbs source based-on derived-from"
-    expect "$filters" show ID --relation
-    expect "$common --brief --depth --limit --follow --leads --relation --context --tool --dependency" show ID --trace
-    expect 'reasons effects' show ID --follow
-    expect "$common --brief --depth --limit --leads --relation --context --tool --dependency" show ID --follow effects
+    expect "$filters" tree ID --relation
+    expect 'task' tree ID --type
+    expect 'reasons effects' tree ID --follow
+    expect "$common --brief --full --revision --format --history --references --evidence" show ID
+    expect "$common --all --type --brief --depth --limit --leads --relation --context --tool --dependency" tree ID --follow effects
     expect "$common --file --context --all" context
-    expect "$filters" show --trace ID --brief --depth 1 --relation
+    expect "$filters" tree ID --brief --depth 1 --relation
     expect "$filters" edit SOURCE --unlink TARGET --relation
     expect '' edit SOURCE --link
     compare edit.expected edit SOURCE --link TARGET
@@ -177,11 +179,14 @@ check_project() {
     compare show.expected show
     word=$(printf '%.6s' "$fact")
     expect "$fact" show
+    expect "$fact" tree
+    expect '' tree --type task
     expect "$fact" edit "$rule" --link
     expect '' add TITLE --extends
     expect '' reopen
     word=batch-l
     expect 'batch-limit' show
+    expect 'batch-limit' tree
     expect '' sync
     word=$(printf '%.6s' "$draft")
     expect "$draft" add

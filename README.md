@@ -48,6 +48,16 @@ lorebin add "Split large CSV imports into batches" \
   --type task --link batch-limit --next "Test an import with 1,001 rows."
 ```
 
+### Explore dependencies
+
+Run `lorebin` or `lorebin tree` to see each open goal with the tasks it requires underneath. Use `lorebin tree ID --type task` to focus on one goal. Add `--all` to include completed tasks. Use `lorebin list` for the inbox and recent records.
+
+When several tasks require the same prerequisite, Lorebin expands it once. On other branches, the ID stays highlighted and the rest of the row is dim. Without color, the label is `[shared task]`. This also applies to `--brief`.
+
+Use `lorebin tree --depth 0` for goals alone. In the task hierarchy, `--json` lists `.result.matches` by depth. Each row has a `record`, its `depth`, the link that led to it (`via`) and a `repeated` flag. Repeated rows count toward `--limit`. Check `.result.omitted` for the number of rows left out. Use `--quiet` to print each ID once.
+
+Give `lorebin tree` any memory ID or slug to explore its links. For example, `lorebin tree batch-limit` shows which fact the rule assumes and which task implements it. Use `lorebin tree batch-limit --relation assumes --depth 1` to see only the rule and the facts it directly assumes.
+
 ### Pick up where you left off
 
 Run `lorebin context` to resume the only open task. If several tasks are open, choose one with `lorebin context ID`. A memory ID or slug shows what depends on the memory and counts what supports it. Add `--all` to list everything. A question searches this checkout. Use `--file PATH` to find work and decisions associated with a file.
@@ -60,7 +70,7 @@ lorebin context "CSV memory budget"
 
 Pass current conditions such as `--context driver=2` to check the evidence. Use `--context tool.zig=VERSION` or `--context dependency.driver=VERSION` for recorded versions. Only a resolved decision supplies an approved value.
 
-Use `lorebin context ID --json` with a task or accepted suggestion ID. Read `.result.work.checkpoint` for previous attempts, progress and the next step. Check `.result.issues` for blockers or changes since verification. An `incomplete` issue means the trace omitted records. Follow one direction further with `lorebin show ID --follow reasons` or `lorebin show ID --follow effects` and a larger `--limit`.
+Use `lorebin context ID --json` with a task or accepted suggestion ID. Read `.result.work.checkpoint` for previous attempts, progress and the next step. Check `.result.issues` for blockers or changes since verification. An `incomplete` issue means the trace omitted records. Follow one direction further with `lorebin tree ID --follow reasons` or `lorebin tree ID --follow effects` and a larger `--limit`.
 
 Reading a task leaves its claim unchanged. The response includes the active claim and prepares eligible commands in `.result.commands`. It never runs those commands. Use `--read-only` to prevent writes, including index updates. Inspecting another registered project with `lorebin context PROJECT/ID` also leaves the write commands empty.
 

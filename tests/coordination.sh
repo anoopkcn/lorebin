@@ -118,8 +118,8 @@ reject 2 local_bin claim "$claim" --release --release --agent "$owner"
 reject 2 local_bin claim "$claim" --renew --review --agent "$owner"
 grep -Fq 'lorebin claim --help' err
 reject 2 local_bin show "$t" --history --references
-reject 2 local_bin show "$t" --trace --full
-grep -Fq 'lorebin show --help' err
+reject 2 local_bin tree "$t" --full
+grep -Fq 'lorebin tree --help' err
 reject 1 local_bin claim "$claim" --renew --agent wrong
 local_bin claim "$claim" --renew --agent "$owner" --lease 60 >/dev/null
 mv "$XDG_DATA_HOME/lorebin/index.sqlite" old-index
@@ -153,8 +153,8 @@ for saved in "$finding" "$followup" "$limit"; do
     test "$(grep -Ec '^- (PRODUCER|RUN|EVENT):|^- CHECK: (recorded|passed|failed)$' record)" = 0
 done
 local_bin remove "$followup" >/dev/null
-local_bin show "$finding" --relation explains --json | jq -e --arg note "$failed" '.result.matches | map(.record.id) == [$note]' >/dev/null
-local_bin show "$limit" --relation assumes --json | jq -e --arg fact "$finding" '.result.matches | map(.record.id) == [$fact]' >/dev/null
+local_bin tree "$finding" --depth 1 --relation explains --json | jq -e --arg note "$failed" '.result.matches[1:] | map(.record.id) == [$note]' >/dev/null
+local_bin tree "$limit" --depth 1 --relation assumes --json | jq -e --arg fact "$finding" '.result.matches[1:] | map(.record.id) == [$fact]' >/dev/null
 reject 4 local_bin finish "$active"
 progress=$(local_bin add "Tried again" --claim "$active" --link "$failed")
 local_bin show "$progress" --format markdown >record
@@ -439,7 +439,7 @@ guidance=$(west add 'Observation about the shared task' --type fact)
 reader sync >/dev/null
 reject 1 reader edit "$guidance" --link "$task"
 west edit "$guidance" --link "$task" --json | jq -e '.links[0] | .relation=="guides" and .changed' >/dev/null
-host show "$guidance" --relation guides --json | jq -e --arg task "$task" '.result.matches | map(.record.id)==[$task]' >/dev/null
+host tree "$guidance" --depth 1 --relation guides --json | jq -e --arg task "$task" '.result.matches[1:] | map(.record.id)==[$task]' >/dev/null
 west edit "$guidance" --unlink "$task" >/dev/null
 host show "$guidance" --full --json | jq -e '.result.links==[]' >/dev/null
 newer=$(west add 'Later observation' --type fact --supersedes "$guidance")

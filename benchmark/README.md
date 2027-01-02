@@ -75,7 +75,7 @@ To compare two builds, pass the older one as the baseline.
 node benchmark/offline/run.cjs --baseline PATH_TO_OLDER_LOREBIN
 ```
 
-The command exits with 1 if the newer build fails a case that the older build passed, even if it improves elsewhere. The baseline must support the current commands, including `show ID --trace` for the trace benchmark.
+The command exits with 1 if the newer build fails a case that the older build passed, even if it improves elsewhere. The trace benchmark uses `tree ID` and detects older baseline binaries that require the previous command syntax.
 
 The [saved results](offline/RESULTS.md) list the build used for each run. Update them when a change affects a score.
 
@@ -149,7 +149,7 @@ The answer key follows what the [trace cases](cases/trace.json) say, not how the
 
 | Method | How it answers |
 | --- | --- |
-| Lorebin | It runs `show ID --trace --depth 5` for reasons and effects. For questions about the current memory, it reads `superseded_by` from `show ID`. |
+| Lorebin | It runs `tree ID --depth 5` for reasons and effects. For questions about the current memory, it reads `superseded_by` from `show ID`. |
 | Lorebin with `--follow` | When the build supports it, the benchmark also runs the trace with `--follow reasons` for why questions and `--follow effects` for questions about what a change affects. It uses the same lookup for the current memory. |
 | BM25 | It searches for the question and the title of the starting memory. It returns exactly as many records as the answer needs, which a real search would not know. |
 | BM25, ten records | It runs the same search but returns ten records, so it finds more and includes more unrelated ones. |
@@ -171,7 +171,7 @@ Each set has eight questions about the records at `6049d422` and eight about an 
 
 The runner supplies the direction and traces up to five steps. It starts at the given record or the first local search result. A search hit can itself supply evidence. The scorer counts each record once per question, excluding the given record and optional records. A complete answer contains all required records. An exact answer also has no unrelated records.
 
-Add `--leads` to compare the focused trace with two ways of filling up to three extra slots. The raw search takes the highest-ranked BM25 hits for the question after excluding the trace. The other method runs `show ID --follow reasons|effects --leads QUESTION`. The runner checks that the saved trace stays the same and each text lead cites a memory in the trace and at least two shared words. The JSON rows keep saved links in `trace` and extra IDs in `extra`.
+Add `--leads` to compare the focused trace with two ways of filling up to three extra slots. The raw search takes the highest-ranked BM25 hits for the question after excluding the trace. The other method runs `tree ID --follow reasons|effects --leads QUESTION`. The runner checks that the saved trace stays the same and each text lead cites a memory in the trace and at least two shared words. The JSON rows keep saved links in `trace` and extra IDs in `extra`.
 
 Compare each condition with the [0.20.2 baseline](offline/RESULTS.md#fresh-evidence-questions).
 

@@ -18,9 +18,11 @@ If the search misses evidence and there are few saved links, try `recall --local
 
 Use `context ID --json` to read a memory's reasons, effects, decisions and evidence together. Check `.result.issues` and `.result.assessments`. Use a decision's data only when its status is `resolved`. Supply conditions with `--context KEY=VALUE`. Use `tool.zig=VERSION` or `dependency.driver=VERSION` to check a recorded version. For a task and a question in one lookup, use `lorebin context '{"task":"TASK","question":"QUERY"}' --json`.
 
-For a longer or incomplete trace, use `show ID --follow reasons` or `--follow effects` with `--limit N`. A branch can end with a general `source` citation. When an effects branch ends at a rule, it can also show notes that assess the rule. Read the records before inferring a dependency.
+Run `lorebin` or `lorebin tree` to see open goals with their prerequisites underneath. Use `tree TASK --type task` for one goal and `list` for the inbox and recent records.
 
-If evidence seems incomplete, check both directions with `show ID --trace` or follow citations with `show ID --trace --relation source`. To look beyond saved links, add `--leads "QUESTION"` to a trace with `--follow`. In JSON, `.result.matches` holds the trace and `.result.leads` lists text suggestions. Check each suggestion's relevance and revision.
+Use `show ID` to read a memory and `tree ID` to follow links in both directions. Use `tree ID --follow reasons` for prerequisites and evidence or `tree ID --follow effects` for work that depends on the memory. Increase `--depth` or `--limit` if the trace is incomplete. A branch can end with a general `source` citation. When an effects branch ends at a rule, it can also show notes that assess the rule. Read the records before inferring a dependency.
+
+Filter each step with `--relation VERB`. For example, `tree ID --relation source --depth 1` shows the starting memory and its direct source links. To look beyond saved links, add `--leads "QUESTION"` to a tree with `--follow`. In JSON, `.result.matches` holds the trace and `.result.leads` lists text suggestions. Check each suggestion's relevance and revision.
 
 After a merge or when project memories disagree, run `lorebin doctor --json`. Read `.result.findings`. Fix invalid records first. For a review, check `investigations` for open tasks before starting another. Test conflicting claims under the same conditions and assess each statement separately. Closing a task alone cannot settle a contradiction. Improvements are optional.
 
@@ -30,6 +32,8 @@ Resolve settings by subject and current conditions. Use `.result.data` only when
 {
   "symptom":["lorebin","context","SYMPTOM"],
   "rules for a change":["lorebin","recall","--type","rule","AREA"],
+  "task prerequisites":["lorebin","tree","TASK","--type","task","--json"],
+  "reasons":["lorebin","tree","ID","--follow","reasons","--json"],
   "unstaged":["lorebin","review","--diff"],
   "staged":["lorebin","review","--staged"],
   "approved value":["lorebin","resolve","SUBJECT","--context","KEY=VALUE","--json"],

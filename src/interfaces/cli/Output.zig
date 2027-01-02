@@ -168,6 +168,7 @@ pub const List = struct {
     key_width: usize = 0,
     indent: usize = 0,
     prefix: Str = "",
+    dim_details: bool = false,
     short_ids: ?ShortIds = null,
     shortened: ?[]const Str = null,
     spaced: bool = false,
@@ -489,6 +490,21 @@ pub const List = struct {
         }
     }
 
+    fn writeSpan(self: List, column: usize, right: usize, text: Str, style: ?terminal.Style) !usize {
+        var rest = text;
+        while (true) {
+            var end = if (right > column) terminal.lineEnd(rest, column, right) else rest.len;
+            if (style == .id and end < rest.len) {
+                if (mem.findScalarLast(u8, rest[0..end], '-')) |dash| end = dash + 1;
+            }
+            try terminal.write(self.term, if (self.dim_details) .dim else style, rest[0..end]);
+            if (end == rest.len) return terminal.endColumn(rest, column);
+            try self.term.writer.writeByte('\n');
+            try self.margin(column);
+            rest = mem.trimStart(u8, rest[end..], " \t");
+        }
+    }
+
     pub fn rowAfter(self: *List, used: usize, key: terminal.Key, label: Str, title: ?Str, slug: ?Str) !void {
         self.key_width = @max(self.key_width, key.text.len);
         const w = self.term.writer;
@@ -500,7 +516,14 @@ pub const List = struct {
             try self.margin(self.indent + 2);
             column = self.indent + 2 + kind;
         } else try w.splatByteAll(' ', self.key_width - key.text.len + 1);
-        try terminal.writeKind(self.term, label);
+        if (self.columns != 0 and column > self.columns) {
+            const border: usize = @intFromBool(self.term.mode == .no_color);
+            if (border != 0) try w.writeByte('[');
+            _ = try self.writeSpan(self.indent + 2 + border, self.columns - border, label, .kind);
+            if (border != 0) try w.writeByte(']');
+        } else if (self.dim_details) {
+            try terminal.write(self.term, .dim, label);
+        } else try terminal.writeKind(self.term, label);
         const text = title orelse return w.writeByte('\n');
         column += 1;
         if (self.columns != 0 and self.columns < column + 16) {
@@ -508,24 +531,18 @@ pub const List = struct {
             try w.writeByte('\n');
             try self.margin(column);
         } else try w.writeByte(' ');
-        const tag = slug orelse return self.wrapped(column, text, null);
-        var rest = text;
-        while (true) {
-            const end = if (self.columns > column) terminal.lineEnd(rest, column, self.columns) else rest.len;
-            try w.writeAll(rest[0..end]);
-            if (end == rest.len) break;
+        const tag = slug orelse return self.wrapped(column, text, if (self.dim_details) .dim else null);
+        const end = try self.writeSpan(column, self.columns, text, null);
+        if (self.columns > column and terminal.endColumn(tag, terminal.endColumn(" · ", end)) > self.columns) {
             try w.writeByte('\n');
+            if (column + 2 + tag.len > self.columns) column = self.indent + 2;
             try self.margin(column);
-            rest = mem.trimStart(u8, rest[end..], " \t");
+            try terminal.write(self.term, .dim, "· ");
+            _ = try self.writeSpan(column + 2, self.columns, tag, .id);
+            return w.writeByte('\n');
         }
-        var lead: Str = " · ";
-        if (self.columns > column and terminal.endColumn(tag, terminal.endColumn(lead, terminal.endColumn(rest, column))) > self.columns) {
-            try w.writeByte('\n');
-            try self.margin(column);
-            lead = "· ";
-        }
-        try terminal.write(self.term, .dim, lead);
-        try terminal.write(self.term, .id, tag);
+        try terminal.write(self.term, .dim, " · ");
+        try terminal.write(self.term, if (self.dim_details) .dim else .id, tag);
         try w.writeByte('\n');
     }
 
@@ -755,6 +772,44 @@ test "a terminal list aligns slugs and wrapped titles across mixed types and ID 
         \\d56r7 [rule] Use a cache · lru
         \\
     , w.buffered());
+}
+
+test "a long status and slug wrap inside the tree margin" {
+    var buf: [512]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    var rows: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 22, .indent = 3, .prefix = "│  │" };
+    try w.writeAll("├─ ");
+    try rows.rowAfter(3, .{ .text = "z7vb" }, "closed task, outcome unknown", "Measure throughput", "training-throughput");
+    try std.testing.expectEqualStrings(
+        \\├─ z7vb
+        \\│  │ [closed task,
+        \\│  │  outcome unknown]
+        \\│  │ Measure
+        \\│  │ throughput
+        \\│  │ · training-
+        \\│  │   throughput
+        \\
+    , w.buffered());
+}
+
+test "dimming the title and wrapping slug preserves the short ID highlight" {
+    var buf: [512]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    var rows: List = .{ .term = .{ .writer = &w, .mode = .escape_codes }, .columns = 20, .dim_details = true };
+    const key: terminal.Key = .{ .text = "aftr", .unique = 2 };
+    try rows.row(key, "task", "Evaluate the model on recordings", "dictation-recordings");
+    try std.testing.expectEqualStrings(
+        "\x1b[36maf\x1b[0m\x1b[2mtr\x1b[0m \x1b[2mtask\x1b[0m\n" ++
+            "  \x1b[2mEvaluate the model\x1b[0m\n" ++
+            "  \x1b[2mon recordings\x1b[0m\n" ++
+            "  \x1b[2m· \x1b[0m\x1b[2mdictation-\x1b[0m\n" ++
+            "    \x1b[2mrecordings\x1b[0m\n",
+        w.buffered(),
+    );
+    w.end = 0;
+    rows.columns = 80;
+    try rows.row(key, "task", "Evaluate", "dictation");
+    try std.testing.expectEqualStrings("\x1b[36maf\x1b[0m\x1b[2mtr\x1b[0m \x1b[2mtask\x1b[0m \x1b[2mEvaluate\x1b[0m\x1b[2m · \x1b[0m\x1b[2mdictation\x1b[0m\n", w.buffered());
 }
 
 test "only a terminal without color puts brackets around the type" {

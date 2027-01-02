@@ -57,6 +57,10 @@ Use `search.context.collect` with a `search.graph.Context`, an optional pointer 
 
 The result borrows the starting record and uses the project arena for related records. Check `issues` before relying on a decision or resuming work. For example, `incomplete` means a trace reached its limit and `stale_index` means the indexed revision differs from the starting record. Run `lorebin sync` after external changes. Use `record.taskSummary()` for a checkpoint. It keeps attempts separate from progress.
 
+Use `search.graph.TaskTree.read(project, options)` to list open goals and their prerequisites. Set `all` to include closed tasks. To start at one task, pass its full ID in `root`. An unknown ID or a non-task returns `error.ExpectedTask`. Set `effects` to follow the links back to dependent tasks.
+
+The project arena owns the matches. They start at depth zero and proceed one level at a time up to `depth`. Each shared task expands once. Other occurrences have `repeated` set and still count toward `limit`. The result reports the number of rows beyond that limit in `omitted`.
+
 Pass `.trace` to `search.graph.traverse` for typed links in both directions. Set `search.graph.Context.follow` to `.reasons` for evidence and prerequisites or `.effects` for memories that depend on the starting record. Both directions also follow `based-on` and `derived-from` citations. Each result keeps the original link direction in `via`. The `.direct` view ignores `follow`.
 
 Use `search.graph.walk` to start from several record IDs in one traversal. It returns each record once with its depth, the link used to reach it and a count of omitted records for the whole traversal. The `.trace` view includes starting records at depth zero. The `.direct` view excludes all starting records.

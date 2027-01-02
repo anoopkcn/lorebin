@@ -103,6 +103,7 @@ pre { margin-block: 1.15rem; }
   pre.output:not(.tree) code { white-space: pre-line; }
 }
 .tree code { font-size: clamp(.75rem, 3.35cqi, 1em); }
+.tree span { white-space: nowrap; }
 .detailed code { font-size: clamp(.75rem, 2.8cqi, 1em); }
 
 summary { cursor: pointer; list-style: none; }
